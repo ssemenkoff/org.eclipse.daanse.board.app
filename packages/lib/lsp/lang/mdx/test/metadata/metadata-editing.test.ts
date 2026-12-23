@@ -60,7 +60,9 @@ const source: MdxMetadataSource = {
             { uniqueName: '[Gender].[F]', caption: 'F', kind: 'member', level: '[Gender].[Gender]' },
             { uniqueName: '[Gender].[M]', caption: 'M', kind: 'member', level: '[Gender].[Gender]' },
           ]
-        : [],
+        : prefix === '[Date].[Year].&[2012]'
+          ? [{ uniqueName: '[Date].[Semester].&[2012]&[1]', caption: 'H1 2012', kind: 'member' }]
+          : [],
 }
 
 async function complete(text: string, explicit = false, at = text.length) {
@@ -71,10 +73,27 @@ async function complete(text: string, explicit = false, at = text.length) {
 const labels = (result: Awaited<ReturnType<typeof complete>>) => result?.options.map(o => o.label) ?? []
 
 describe('cube metadata completion', () => {
+  test('goes on below a member written with its key, and shows captions rather than keys', async () => {
+    for (const text of ['SELECT {[Date].[Year].&[2012].', 'SELECT {[Date].[Year].&[2012].[H']) {
+      expect(labels(await complete(text))).toEqual(['[H1 2012]'])
+    }
+    expect(labels(await complete('SELECT {[Date].[Year].&[2012].&['))).toHaveLength(1)
+  })
+
   test('offers the measures after [Measures]. and starts at the typed segment', async () => {
     const result = await complete('SELECT {[Measures].[Un')
     expect(labels(result)).toEqual(['[Unit Sales]', '[Store Sales]'])
     expect(result!.from).toBe('SELECT {[Measures].'.length)
+  })
+
+  test('offers what the statement defines itself, sets and members of its own', async () => {
+    const query = 'WITH MEMBER [Measures].[My Margin] AS 1 SET [My Top] AS {[Gender].[F]} SELECT {'
+    expect(labels(await complete(`${query}[Measures].[My`))).toContain('[My Margin]')
+    expect(labels(await complete(`${query}[My`))).toContain('[My Top]')
+  })
+
+  test('puts what stands below a name above the functions, which have no boost', async () => {
+    for (const option of (await complete('SELECT {[Time].'))!.options) expect(option.boost).toBeGreaterThan(0)
   })
 
   test('offers levels and the members the server sends below a hierarchy', async () => {
@@ -160,5 +179,31 @@ describe('cube metadata in colour', () => {
       view.destroy()
       parent.remove()
     }
+  })
+})
+
+describe('names in colour', () => {
+  test('appear when the cube arrives, without a keystroke', () => {
+    let known: MdxMetadataItem[] = []
+    let arrived = () => {}
+    let stopped = false
+    const late: MdxMetadataSource = {
+      ...source,
+      items: () => known,
+      cubes: () => [],
+      version: () => known.length,
+      onChange: listener => {
+        arrived = listener
+        return () => (stopped = true)
+      },
+    }
+    const parent = document.body.appendChild(document.createElement('div'))
+    const view = new EditorView({ parent, state: EditorState.create({ doc: 'SELECT {[Measures].[Unit Sales]} ON 0', extensions: [mdxMetadataHighlight(late)] }) })
+    expect(parent.querySelector('.cm-mdx-measure')).toBeNull()
+    known = items
+    arrived()
+    expect(parent.querySelector('.cm-mdx-measure')?.textContent).toBe('[Measures].[Unit Sales]')
+    view.destroy()
+    expect(stopped).toBe(true)
   })
 })

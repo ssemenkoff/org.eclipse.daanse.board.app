@@ -14,6 +14,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { reactive } from 'vue';
 import Settings from '../Settings.vue';
 import { XmlaStore } from 'org.eclipse.daanse.board.app.lib.datasource.xmla';
 import { identifier as connectionIdentifier } from 'org.eclipse.daanse.board.app.lib.api.connection';
@@ -71,6 +72,31 @@ describe('XMLA Datasource Settings.vue', () => {
     mountSettings(config, connections);
 
     expect(XmlaStore.fetchCubes).toHaveBeenCalledWith('xmla-conn-1', connectionRepository);
+  });
+
+  it('puts the fields aside with their cube, and brings them back with it', async () => {
+    const requestParams = { rows: [{ id: '[Product]' }] };
+    const config = reactive<any>({ connection: 'xmla-conn-1', cube: 'FoodmartCube', requestParams, mdx: 'SELECT 1' });
+    const wrapper = mountSettings(config, connections);
+
+    config.cube = 'AccountingCube';
+    await wrapper.vm.$nextTick();
+    expect(config.requestParams).toBeUndefined();
+    expect(config.mdx).toBe('SELECT 1');
+
+    // A look at the preview takes the form away; what was put aside stays.
+    wrapper.unmount();
+    const again = mountSettings(config, connections);
+    config.cube = 'FoodmartCube';
+    await again.vm.$nextTick();
+    expect(config.requestParams).toEqual(requestParams);
+  });
+
+  it('leaves the fields of another configuration alone', async () => {
+    const wrapper = mountSettings(reactive({ connection: 'xmla-conn-1', cube: 'FoodmartCube' }), connections);
+    const other = reactive({ connection: 'xmla-conn-1', cube: 'AccountingCube', requestParams: { rows: [1] } });
+    await wrapper.setProps({ config: other });
+    expect(other.requestParams).toEqual({ rows: [1] });
   });
 
   it('toggles polling interval visibility and updates pollingInterval config', async () => {

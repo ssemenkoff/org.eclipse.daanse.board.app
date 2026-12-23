@@ -140,6 +140,22 @@ abstract class Variable implements Serializable{
     }
     this.eventBus?.emit(VariableEvents.VariableUpdated)
   }
+  /** The object that runs this variable now, once it was saved anew. */
+  public successor?: Variable
+
+  /**
+   * Saved anew, a variable is another object: whoever follows this one is
+   * told, finds the successor, and this one stops ticking.
+   */
+  public succeedBy(next: Variable): void {
+    this.successor = next
+    clearInterval(this.refreshIntervalId)
+    this.intervalFn = () => {}
+    const followers = this.subscribers
+    this.subscribers = []
+    followers.forEach(subscriber => subscriber())
+  }
+
   set onInterval(onInterval: () => any) {
     this.intervalFn = onInterval
   }

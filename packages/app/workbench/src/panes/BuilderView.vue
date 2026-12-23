@@ -29,7 +29,6 @@ import {
   addToSlicer,
   addWith,
   crossJoin,
-  moveItem,
   readDocument,
   removeAxis,
   removeFromSlicer,
@@ -49,7 +48,7 @@ import {
 import { isTabularStatement } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import { WORKBENCH } from '../state/workbench'
 import type { TabEditor } from '../state/editors'
-import { entriesOf } from '../state/metadata'
+import { entriesOf, shareHierarchy } from '../state/metadata'
 import WithEditor from '../dialogs/WithEditor.vue'
 
 // i18n-keys: workbench:Builder.kind.*
@@ -118,6 +117,8 @@ function dragChip(event: DragEvent, zone: Zone, item: number) {
 }
 
 const pending = ref<{ zone: Zone; fragment: string } | null>(null)
+// The question was about the statement it was asked in; that one changed, there is nothing left to decide.
+watch(text, () => (pending.value = null))
 
 function drop(event: DragEvent, zone: Zone, before?: number) {
   event.preventDefault()
@@ -131,11 +132,15 @@ function drop(event: DragEvent, zone: Zone, before?: number) {
       if (before !== undefined) apply(reorder(source, item, before))
       return
     }
+    // The last member of a WHERE takes the clause with it: WHERE () is no MDX.
+    const removed = from.kind === 'slicer' ? removeFromSlicer(levels.value[from.level]!, text.value, item) : removeItem(source, item)
     if (zone.kind === 'slicer') {
       const fragment = source.items[item]?.text
-      if (fragment) apply([...removeItem(source, item), ...addToSlicer(levels.value[zone.level], fragment)])
+      if (fragment) apply([...removed, ...addToSlicer(levels.value[zone.level], fragment, sameHierarchy)])
     } else if (target) {
-      apply(moveItem(source, item, target))
+      const fragment = source.items[item]?.text
+      if (fragment && mustCross(target, fragment)) apply([...removed, ...crossJoin(target, fragment)])
+      else if (fragment) apply([...removed, ...addItem(target, fragment)])
     }
     return
   }
@@ -144,11 +149,28 @@ function drop(event: DragEvent, zone: Zone, before?: number) {
   add(zone, fragment, before)
 }
 
-function add(zone: Zone, fragment: string, before?: number) {
+const sameHierarchy = (a: string, b: string) => shareHierarchy(wb.metadata.value, a, b) === true
+
+/* A set holds members of one hierarchy; another one can only be crossed with it. */
+function mustCross(axis: SetModel, fragment: string): boolean {
+  if (axis.shape === 'tuple' || (axis.shape === 'set' && !axis.items.length)) return false
+  return shareHierarchy(wb.metadata.value, axis.expression.text, fragment) === false
+}
+
+/* A level is no set: its members are. */
+function asMembers(fragment: string): string {
+  const name = fragment.toLowerCase()
+  const isLevel = wb.metadata.value.levels.some(l => String(l.LEVEL_UNIQUE_NAME ?? '').toLowerCase() === name)
+  return isLevel ? `${fragment}.Members` : fragment
+}
+
+function add(zone: Zone, name: string, before?: number) {
   const s = levels.value[zone.level]
-  if (zone.kind === 'slicer') return apply(addToSlicer(s, fragment))
+  const fragment = asMembers(name)
+  if (zone.kind === 'slicer') return apply(addToSlicer(s, fragment, sameHierarchy))
   const axis = s.axes[zone.index]
   if (!axis) return
+  if (mustCross(axis, fragment)) return apply(crossJoin(axis, fragment))
   if (axis.shape === 'expression' && axis.expression.text.trim() !== '{}') {
     // A set and a new name: together as a set, or crossed? The person says.
     pending.value = { zone, fragment }
@@ -178,6 +200,8 @@ function startAdding(key: string) {
   fragment.value = ''
 }
 function finishAdding(zone: Zone | 'subcube') {
+  // Escape took the field away, and its blur comes after.
+  if (adding.value === null) return
   const value = fragment.value.trim()
   adding.value = null
   if (!value) return

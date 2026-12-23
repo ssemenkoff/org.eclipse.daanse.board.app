@@ -147,7 +147,7 @@ async function loadMore(row: any) {
 }
 
 onMounted(() => {
-  treeViewData.value = getTreeViewNodes(metadata.storage);
+  treeViewData.value = getTreeViewNodes(metadata.storage, { sets: t('Tree.sets'), dimensions: t('Tree.dimensions') });
   metadata.dimensionsReady?.().then(() => refreshCaptions(treeViewData.value));
   // console.log(treeContainer);
   treeContainer.value.addEventListener('dragstart', (event: any) => {

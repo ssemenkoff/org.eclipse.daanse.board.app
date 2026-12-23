@@ -139,12 +139,35 @@ describe('editing a SELECT', () => {
     expect(await applied(BASIC, removeAxis(select, 1))).not.toContain('ON ROWS')
   })
 
+  test('moves the axes after a removed one into its place', async () => {
+    const three = 'SELECT {[A]} ON COLUMNS, {[B]} ON ROWS, {[C]} ON 2 FROM [Sales]'
+    expect(await applied(three, removeAxis(await model(three), 0))).toBe('SELECT {[B]} ON COLUMNS, {[C]} ON 1 FROM [Sales]')
+  })
+
   test('grows the slicer and takes its last member out with the WHERE', async () => {
     const select = await model(BASIC)
     expect(await applied(BASIC, addToSlicer(select, '[Store].[USA]'))).toContain('WHERE ([Time].[1997], [Store].[USA])')
     const none = 'SELECT {} ON 0 FROM [Sales]'
     expect(await applied(none, addToSlicer(await model(none), '[Time].[1997]'))).toContain('WHERE ([Time].[1997])')
     expect(await applied(BASIC, removeFromSlicer(select, BASIC, 0))).not.toContain('WHERE')
+  })
+
+  test('makes a set of two members of one hierarchy in the slicer', async () => {
+    const same = (a: string, b: string) => a.replace(/^\{/, '').split('.')[0] === b.split('.')[0]
+    const one = await applied(BASIC, addToSlicer(await model(BASIC), '[Time].[1998]', same))
+    expect(one).toContain('WHERE {[Time].[1997], [Time].[1998]}')
+    const crossed = await applied(one, addToSlicer(await model(one), '[Store].[USA]', same))
+    expect(crossed).toContain('WHERE CrossJoin({[Time].[1997], [Time].[1998]}, {[Store].[USA]})')
+
+    const tuple = 'SELECT {} ON 0 FROM [Sales] WHERE ([Time].[1997], [Store].[USA])'
+    expect(await applied(tuple, addToSlicer(await model(tuple), '[Time].[1998]', same))).toContain(
+      'WHERE CrossJoin({[Time].[1997], [Time].[1998]}, {([Store].[USA])})',
+    )
+  })
+
+  test('crosses a lone member as a set', async () => {
+    const select = await model(BASIC)
+    expect(await applied(BASIC, crossJoin(select.axes[1], '[Gender].[F]'))).toContain('CrossJoin([Product].Children, {[Gender].[F]})')
   })
 
   test('adds and removes calculations', async () => {
@@ -163,5 +186,21 @@ describe('editing a SELECT', () => {
     const wrapped = await applied(BASIC, wrapSubcube(select, '{[Time].[1997]}'))
     expect(wrapped).toContain('FROM (SELECT {[Time].[1997]} ON COLUMNS FROM [Sales])')
     expect(await applied(wrapped, unwrapSubcube(await model(wrapped)))).toBe(BASIC)
+  })
+})
+
+describe('comments between the words of a clause', () => {
+  test('go with the clause they stand in', async () => {
+    const where = 'SELECT [Gender].Members ON 0 FROM [Sales] WHERE /* only women */ [Gender].[F]'
+    expect(await applied(where, removeFromSlicer(await model(where), where, 0))).toBe('SELECT [Gender].Members ON 0 FROM [Sales]')
+    const line = 'WITH -- calc\nSET [S] AS [Gender].Members SELECT [S] ON 0 FROM [Sales]'
+    expect(apply(line, removeWith(await model(line), 0, line))).toBe('SELECT [S] ON 0 FROM [Sales]')
+    const filled = 'SELECT NON /* x */ EMPTY [Gender].Members ON 0 FROM [Sales]'
+    expect(await applied(filled, toggleNonEmpty((await model(filled)).axes[0], filled))).toBe('SELECT [Gender].Members ON 0 FROM [Sales]')
+  })
+
+  test('hold no axis number', async () => {
+    const text = 'SELECT [Gender].Members ON AXIS(/* 1 */ 0) FROM [Sales]'
+    expect((await model(text)).axes[0].ordinal).toBe(0)
   })
 })

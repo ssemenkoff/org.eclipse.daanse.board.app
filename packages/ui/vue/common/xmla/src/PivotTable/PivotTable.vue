@@ -68,6 +68,18 @@ const props = defineProps({
         type: Array as PropType<PivotMember[]>,
         default: () => [],
     },
+    /* The statement was written by hand: its members cannot be expanded or drilled into. */
+    fixed: {
+        required: false,
+        type: Boolean,
+        default: false,
+    },
+    /* The members of the page and chapter shown, by unique name. */
+    sliceMembers: {
+        required: false,
+        type: Array as PropType<string[]>,
+        default: () => [],
+    },
     headerBackgroundColor: {
         required: false,
         type: String,
@@ -187,12 +199,15 @@ const colHeaderHeight = computed(() => {
     return members || (propertiesCols.value.length ? props.defaultRowHeight : 0);
 });
 
-const rowsExpanded = computed(() => new Set((props.rowsExpandedMembers ?? []).map(m => m.UName)));
-const colsExpanded = computed(() => new Set((props.columnsExpandedMembers ?? []).map(m => m.UName)));
+const rowsExpanded = computed(() => props.fixed ? null : new Set((props.rowsExpandedMembers ?? []).map(m => m.UName)));
+const colsExpanded = computed(() => props.fixed ? null : new Set((props.columnsExpandedMembers ?? []).map(m => m.UName)));
 const rowLevelStyles = computed(() => levelStyleMap(props.rowLevelStyles));
 const colLevelStyles = computed(() => levelStyleMap(props.columnLevelStyles));
 
-const format = computed(() => compileConditionalFormats(toRaw(props.conditionalFormats), raw.value.cells ?? []));
+const format = computed(() => compileConditionalFormats(
+    toRaw(props.conditionalFormats),
+    (raw.value.cells ?? []).slice(propertiesRows.value.length).map(row => row.slice(propertiesCols.value.length)),
+));
 const cellDefaults = computed(() => ({
     textColor: props.cellTextColor,
     backgroundColor: props.cellBackgroundColor,
@@ -207,10 +222,24 @@ const { width: viewportWidth, height: viewportHeight } = useElementSize(scroller
 const scrollLeft = ref(0);
 const scrollTop = ref(0);
 
+/*
+ * Headers stay in place while the cells go past them - as long as that
+ * leaves the cells room. Headers that take most of the view scroll away
+ * with the cells: pinned, they covered it, and no cell could be reached.
+ */
+const PINNED_SHARE = 0.7;
+const rowsPinned = computed(() => !viewportWidth.value || rowHeaderWidth.value <= viewportWidth.value * PINNED_SHARE);
+const colsPinned = computed(() => !viewportHeight.value || colHeaderHeight.value <= viewportHeight.value * PINNED_SHARE);
+const pinnedWidth = computed(() => (rowsPinned.value ? rowHeaderWidth.value : 0));
+const pinnedHeight = computed(() => (colsPinned.value ? colHeaderHeight.value : 0));
+// What scrolls past before the first cell is at the edge.
+const freeWidth = computed(() => rowHeaderWidth.value - pinnedWidth.value);
+const freeHeight = computed(() => colHeaderHeight.value - pinnedHeight.value);
+
 const rowRange = computed(() =>
-    visibleRange(rowAxis.value, scrollTop.value, viewportHeight.value - colHeaderHeight.value, OVERSCAN));
+    visibleRange(rowAxis.value, scrollTop.value - freeHeight.value, viewportHeight.value - pinnedHeight.value, OVERSCAN));
 const colRange = computed(() =>
-    visibleRange(colAxis.value, scrollLeft.value, viewportWidth.value - rowHeaderWidth.value, OVERSCAN));
+    visibleRange(colAxis.value, scrollLeft.value - freeWidth.value, viewportWidth.value - pinnedWidth.value, OVERSCAN));
 
 const onScroll = () => {
     if (!scroller.value) return;
@@ -266,6 +295,8 @@ const startResize = (area: Area, index: number, event: MouseEvent) => {
 // Context menu
 const menu = shallowRef<{ target: MenuTarget; x: number; y: number } | null>(null);
 const openMenu = (event: MouseEvent, target: MenuTarget) => {
+    // Drilling changes the statement; one written by hand stays as it is.
+    if (props.fixed && target.kind === "member") return;
     menu.value = { target, x: event.clientX, y: event.clientY };
 };
 const closeMenu = () => {
@@ -276,14 +307,12 @@ const drillthroughModal = ref<InstanceType<typeof DrillthroughModal> | null>(nul
 
 const onMenuAction = (action: MenuAction, target: MenuTarget) => {
     if (target.kind === "cell") {
-        if (action === "drillthrough") drillthroughModal.value?.open(target.cell, data.value);
-        // cell properties have no dialog yet
+        if (action === "drillthrough") drillthroughModal.value?.open(target.cell, data.value, props.sliceMembers);
         return;
     }
     const payload = { value: target.member, area: target.area };
     if (action === "drilldown") emit("onDrilldown", payload);
     if (action === "drillup") emit("onDrillup", payload);
-    // member properties have no dialog yet
 };
 
 // Moves keyboard focus to an editable cell, scrolling it into view first
@@ -291,12 +320,12 @@ const focusCell = async (col: number, row: number) => {
     const el = scroller.value;
     if (!el) return;
     const margin = 10;
-    const x0 = colAxis.value.starts[col];
-    const x1 = colAxis.value.starts[col + 1];
-    const y0 = rowAxis.value.starts[row];
-    const y1 = rowAxis.value.starts[row + 1];
-    const visibleWidth = el.clientWidth - rowHeaderWidth.value;
-    const visibleHeight = el.clientHeight - colHeaderHeight.value;
+    const x0 = freeWidth.value + colAxis.value.starts[col];
+    const x1 = freeWidth.value + colAxis.value.starts[col + 1];
+    const y0 = freeHeight.value + rowAxis.value.starts[row];
+    const y1 = freeHeight.value + rowAxis.value.starts[row + 1];
+    const visibleWidth = el.clientWidth - pinnedWidth.value;
+    const visibleHeight = el.clientHeight - pinnedHeight.value;
 
     let left = el.scrollLeft;
     let top = el.scrollTop;
@@ -396,7 +425,7 @@ const cssVars = computed(() => ({
                     {{ isEditMode ? t('PivotTable.leaveEditMode') : t('PivotTable.editMode') }}
                 </DButton>
             </div>
-            <div ref="scroller" class="pivotTable_scroller" @scroll.passive="onScroll">
+            <div ref="scroller" class="pivotTable_scroller" :class="{ rows_free: !rowsPinned, cols_free: !colsPinned }" @scroll.passive="onScroll">
                 <div class="pivotTable_head" :style="{ height: `${colHeaderHeight}px` }">
                     <div class="pivotTable_corner" :style="{ width: `${rowHeaderWidth}px` }"></div>
                     <ColumnsArea :entries="colEntries" :axis="colAxis" :range="colRange" :hierarchies="colHierarchies"
@@ -409,6 +438,7 @@ const cssVars = computed(() => ({
                         :levelStyles="rowLevelStyles" />
                     <CellsArea :cells="raw.cells ?? []" :rowAxis="rowAxis" :colAxis="colAxis" :rowRange="rowRange"
                         :colRange="colRange" :defaults="cellDefaults" :format="format" :isEditMode="isEditMode"
+                        :propertyRows="propertiesRows.length" :propertyColumns="propertiesCols.length"
                         @cell-edit="onCellEdit" />
                 </div>
             </div>
@@ -428,7 +458,8 @@ const cssVars = computed(() => ({
 
 <style scoped>
 .pivotTable_container {
-    padding: var(--pt-row-height);
+    /* As the rows are high, up to where high rows would leave the table no room. */
+    padding: min(var(--pt-row-height), 30px);
     height: 100%;
     overflow: hidden;
     display: flex;
@@ -471,6 +502,16 @@ const cssVars = computed(() => ({
     z-index: 3;
     flex-shrink: 0;
     background-color: var(--pt-corner-background-color);
+}
+
+/* Headers wider or taller than the view allows go with the cells. */
+.rows_free .pivotTable_corner,
+.rows_free :deep(.rowsHeader_container) {
+    position: relative;
+}
+
+.cols_free .pivotTable_head {
+    position: relative;
 }
 
 .pivotTable_body {

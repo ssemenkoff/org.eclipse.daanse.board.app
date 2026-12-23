@@ -21,13 +21,21 @@ export interface FormatResult {
 
 export type FormatEvaluator = (cellValue: any) => FormatResult | null
 
+// The channels of a hex colour, short or long, or of rgb(); undefined for any other way to write one
+const channelsOf = (color: string): number[] | undefined => {
+  const text = color.trim()
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(text)?.[1]
+  if (hex && (hex.length === 3 || hex.length === 4)) return [0, 1, 2].map(k => parseInt(hex[k] + hex[k], 16))
+  if (hex && (hex.length === 6 || hex.length === 8)) return [0, 2, 4].map(k => parseInt(hex.substring(k, k + 2), 16))
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(text)
+  return rgb ? rgb.slice(1, 4).map(Number) : undefined
+}
+
 export const interpolateColor = (minColor: string, maxColor: string, ratio: number): string => {
-  const parseHex = (hex: string) => {
-    const h = hex.replace('#', '')
-    return [0, 2, 4].map(k => parseInt(h.substring(k, k + 2), 16))
-  }
-  const min = parseHex(minColor)
-  const max = parseHex(maxColor)
+  const min = channelsOf(minColor)
+  const max = channelsOf(maxColor)
+  // A colour by its name is the browser's to mix
+  if (!min || !max) return `color-mix(in srgb, ${maxColor} ${Math.round(ratio * 1000) / 10}%, ${minColor})`
   return (
     '#' +
     min
@@ -35,6 +43,15 @@ export const interpolateColor = (minColor: string, maxColor: string, ratio: numb
       .map(c => c.toString(16).padStart(2, '0'))
       .join('')
   )
+}
+
+// Black or white, whichever reads on the colour: the theme's own text is light
+// on a dark board, and the pale end of a scale is no darker there
+const readableOn = (color: string): string | undefined => {
+  const channels = channelsOf(color)
+  if (!channels) return undefined
+  const [r, g, b] = channels
+  return (r * 299 + g * 587 + b * 114) / 1000 >= 140 ? '#1a1a1a' : '#ffffff'
 }
 
 // Numeric values of all cells: what colorScale, topN and bottomN rank against
@@ -116,8 +133,12 @@ export const compileConditionalFormats = (
       case 'colorScale': {
         const { minColor, maxColor } = format
         if (!minColor || !maxColor || max - min <= 0) return null
-        return n =>
-          Number.isNaN(n) ? null : { backgroundColor: interpolateColor(minColor, maxColor, (n - min) / (max - min)) }
+        return n => {
+          if (Number.isNaN(n)) return null
+          const backgroundColor = interpolateColor(minColor, maxColor, (n - min) / (max - min))
+          const textColor = readableOn(backgroundColor)
+          return textColor ? { backgroundColor, textColor } : { backgroundColor }
+        }
       }
       case 'topN': {
         const limit = rankLimit(format, true)

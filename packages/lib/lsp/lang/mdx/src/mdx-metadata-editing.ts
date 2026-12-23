@@ -21,6 +21,7 @@
  */
 
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete'
+import { isInComment } from './mdx-comments.js'
 import { EditorState, RangeSetBuilder, type Extension } from '@codemirror/state'
 import { startCompletion } from '@codemirror/autocomplete'
 import { Decoration, EditorView, ViewPlugin, hoverTooltip, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view'
@@ -54,6 +55,8 @@ export interface MdxMetadataSource {
   children?(uniqueName: string): Promise<MdxMetadataItem[]>
   /** Bumped when the cube changes, so the highlighting redraws. */
   version?(): number
+  /** Calls back when it was bumped, so names are coloured without waiting for the next keystroke; returns how to stop. */
+  onChange?(listener: () => void): () => void
 }
 
 const SEGMENT = /\[(?:[^\]]|\]\])*\]/g
@@ -180,7 +183,8 @@ function option(item: MdxMetadataItem, label: string, chainStart?: number): Comp
     info: item.description ? `${item.uniqueName}\n${item.description}` : item.uniqueName,
     apply: insertName(item.uniqueName, chainStart),
     type: TYPES[item.kind],
-    boost: -ORDER[item.kind],
+    // Above the functions, which have none: what stands below a name comes before what can be done with it.
+    boost: 10 - ORDER[item.kind],
   }
 }
 
@@ -188,6 +192,10 @@ const lastSegment = (name: string) => {
   const all = segments(name)
   return all[all.length - 1] ?? name
 }
+
+/* What a list shows of an item: a key says nothing to a reader, [1] is Bikes. */
+const readable = (item: MdxMetadataItem) =>
+  /&\[(?:[^\]]|\]\])*\]$/.test(item.uniqueName) ? `[${item.caption.replace(/]/g, ']]')}]` : lastSegment(item.uniqueName)
 
 /** The name a chain stands for minus its last segment: where its siblings live. */
 function parentOf(name: string): string {
@@ -239,7 +247,7 @@ async function alternatives(
     to,
     filter: false,
     options: siblings.map(other => ({
-      label: lastSegment(other.uniqueName),
+      label: readable(other),
       detail: other.kind,
       info: other.uniqueName,
       type: TYPES[other.kind],
@@ -249,9 +257,21 @@ async function alternatives(
   }
 }
 
+/** What the statement itself defines: WITH MEMBER [Measures].[Margin] AS ..., SET [Top] AS .... */
+const DEFINED = /\b(MEMBER|SET)\s+((?:\[(?:[^\]]|\]\])*\]\.?)+)\s+AS\b/gi
+
+function definedIn(text: string): MdxMetadataItem[] {
+  return [...text.matchAll(DEFINED)].map(([, what, name]) => ({
+    uniqueName: name!,
+    caption: lastSegment(name!).slice(1, -1).replace(/]]/g, ']'),
+    kind: what!.toUpperCase() === 'SET' ? 'set' : /^\[measures\]/i.test(name!) ? 'measure' : 'member',
+  }))
+}
+
 export function mdxMetadataCompletion(source: MdxMetadataSource) {
   const index = indexer(source)
   return async (context: CompletionContext): Promise<CompletionResult | null> => {
+    if (isInComment(context.state.doc.toString(), context.pos)) return null
     if (context.explicit) {
       const offered = await alternatives(source, index(), context)
       if (offered) return offered
@@ -277,7 +297,7 @@ export function mdxMetadataCompletion(source: MdxMetadataSource) {
     // bracket-chain
     const partial = before.slice(parsed.wordRange.start)
     // After a dot a bare word is a function: the server's part.
-    if (partial && !partial.startsWith('[')) return null
+    if (partial && !/^&?\[/.test(partial)) return null
     if (!partial && !context.explicit && !before.endsWith('.')) return null
     /*
      * The completion starts at the segment being typed and is filtered on
@@ -285,7 +305,8 @@ export function mdxMetadataCompletion(source: MdxMetadataSource) {
      */
     const from = line.from + parsed.wordRange.start
     const chainStart = line.from + parsed.chainRange.start
-    const map = index()
+    const map = new Map(index())
+    for (const item of definedIn(context.state.doc.toString())) if (!map.has(key(item.uniqueName))) map.set(key(item.uniqueName), item)
 
     if (parsed.isMeasuresChain) {
       const measures = [...map.values()].filter(item => item.kind === 'measure')
@@ -313,7 +334,7 @@ export function mdxMetadataCompletion(source: MdxMetadataSource) {
       }
     }
     if (!found.length) return null
-    return { from, options: found.map(item => option(item, lastSegment(item.uniqueName), chainStart)) }
+    return { from, options: found.map(item => option(item, partial.startsWith('&') ? lastSegment(item.uniqueName) : readable(item), chainStart)) }
   }
 }
 
@@ -457,7 +478,10 @@ export function mdxMetadataHighlight(source: MdxMetadataSource): Extension {
     class {
       decorations: DecorationSet
       private version: number | undefined
+      private stop: (() => void) | undefined
       constructor(view: EditorView) {
+        // An empty transaction: what makes a view ask its plugins again.
+        this.stop = source.onChange?.(() => view.dispatch({}))
         this.decorations = build(view)
         this.version = source.version?.()
       }
@@ -467,6 +491,9 @@ export function mdxMetadataHighlight(source: MdxMetadataSource): Extension {
           this.version = version
           this.decorations = build(update.view)
         }
+      }
+      destroy() {
+        this.stop?.()
       }
     },
     { decorations: plugin => plugin.decorations },

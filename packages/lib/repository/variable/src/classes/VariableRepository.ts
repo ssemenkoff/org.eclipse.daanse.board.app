@@ -165,7 +165,10 @@ export class VariableRepository implements SystemVariableActions, PageVariableAc
     const variable = factory(held.name as string, config)
     /* One identity for the pair: the model's uid is the live object's id. */
     variable.id = held.uid
+    const before = this.live.get(held.uid as string)
     this.live.set(held.uid as string, variable)
+    // The settings bound to it go on following it.
+    before?.succeedBy?.(variable)
   }
 
   /**

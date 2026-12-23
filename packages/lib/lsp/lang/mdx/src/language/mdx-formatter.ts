@@ -131,6 +131,9 @@ export function formatMdx(document: LangiumDocument): string | null {
         case 'WHERE':
           newline = 0
           break
+        case 'ORDER':
+          if (afterFrom) newline = 0
+          break
         case 'CALCULATED':
           if (inWith) newline = INDENT.length
           break

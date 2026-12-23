@@ -234,6 +234,7 @@
     "excelHint": "A connection file (.odc) that opens this cube in Excel as a PivotTable. No password is stored - Excel asks for it.",
     "excelQuery": "Excel (query)",
     "excelQueryHint": "A connection file (.odc) with this MDX statement as its command. No password is stored - Excel asks for it.",
+    "value": "Value",
     "queryDetails": "Query details"
   },
   "Problems": {
@@ -248,6 +249,8 @@
     "empty": "Every run is kept here.",
     "size_one": "{{count}} cell",
     "size_other": "{{count}} cells",
+    "rows_one": "{{count}} row",
+    "rows_other": "{{count}} rows",
     "error": "failed",
     "aborted": "stopped",
     "rerun": "Run again",

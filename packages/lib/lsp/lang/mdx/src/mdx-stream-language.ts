@@ -57,6 +57,7 @@ const KEYWORDS = new Set(
     'SELECT',
     'FROM',
     'WHERE',
+    'HAVING',
     'WITH',
     'ON',
     'AS',

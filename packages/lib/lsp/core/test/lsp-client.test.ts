@@ -75,3 +75,14 @@ describe('startLanguageClient', () => {
     expect(workers).toHaveLength(1)
   })
 })
+
+describe('the client', () => {
+  test('takes the diagnostics the server publishes', async () => {
+    const workers: ReturnType<typeof fakeWorker>[] = []
+    const starting = startLanguageClient(language(workers))
+    starting.catch(() => {})
+    const initialize = workers[0].postMessage.mock.calls.map(([message]) => (typeof message === 'string' ? JSON.parse(message) : message)).find(m => m.method === 'initialize')
+    // Was: undefined, and every published problem was dropped.
+    expect(initialize.params.capabilities.textDocument.publishDiagnostics).toBeDefined()
+  })
+})

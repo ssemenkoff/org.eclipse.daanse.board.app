@@ -32,17 +32,15 @@ export class IXmlaStoreConfigurationImpl extends IBaseConnectionConfigurationImp
   // Feature ID Constants (eLiterals)
   static readonly CONNECTION: number = 4;
   static readonly REQUEST_PARAMS: number = 5;
-  static readonly USE_VISUAL_EDITOR: number = 6;
-  static readonly MDX: number = 7;
-  static readonly DRILLDOWN_STATE: number = 8;
-  static readonly POLLING_INTERVAL: number = 9;
-  static readonly CUBE: number = 10;
-  static readonly USE_MDX: number = 11;
+  static readonly MDX: number = 6;
+  static readonly DRILLDOWN_STATE: number = 7;
+  static readonly POLLING_INTERVAL: number = 8;
+  static readonly CUBE: number = 9;
+  static readonly USE_MDX: number = 10;
 
   // Private fields
   private _connection?: string;
   private _requestParams?: XMLARequestParams;
-  private _useVisualEditor: boolean = false;
   private _mdx?: string;
   private _drilldownState?: unknown;
   private _pollingInterval: number = 5000;
@@ -110,30 +108,6 @@ export class IXmlaStoreConfigurationImpl extends IBaseConnectionConfigurationImp
         isTouch: () => false,
         isReset: () => false,
         getFeatureID: () => IXmlaStoreConfigurationImpl.REQUEST_PARAMS,
-        merge: () => false
-      });
-    }
-  }
-
-  get useVisualEditor(): boolean {
-    return this._useVisualEditor!;
-  }
-
-  set useVisualEditor(value: boolean) {
-    const oldValue = this._useVisualEditor;
-    this._useVisualEditor = value;
-    if (this.eDeliver()) {
-      this.eNotify({
-        getNotifier: () => this,
-        getEventType: () => 1, // SET
-        getFeature: () => this.eClass().getEStructuralFeature(IXmlaStoreConfigurationImpl.USE_VISUAL_EDITOR),
-        getOldValue: () => oldValue,
-        getNewValue: () => value,
-        getPosition: () => -1,
-        wasSet: () => true,
-        isTouch: () => false,
-        isReset: () => false,
-        getFeatureID: () => IXmlaStoreConfigurationImpl.USE_VISUAL_EDITOR,
         merge: () => false
       });
     }
@@ -295,8 +269,6 @@ export class IXmlaStoreConfigurationImpl extends IBaseConnectionConfigurationImp
         return this.connection;
       case IXmlaStoreConfigurationImpl.REQUEST_PARAMS:
         return this.requestParams;
-      case IXmlaStoreConfigurationImpl.USE_VISUAL_EDITOR:
-        return this.useVisualEditor;
       case IXmlaStoreConfigurationImpl.MDX:
         return this.mdx;
       case IXmlaStoreConfigurationImpl.DRILLDOWN_STATE:
@@ -324,10 +296,6 @@ export class IXmlaStoreConfigurationImpl extends IBaseConnectionConfigurationImp
         break;
       case IXmlaStoreConfigurationImpl.REQUEST_PARAMS:
         this.requestParams = newValue as XMLARequestParams;
-        super.eSet(feature, newValue);
-        break;
-      case IXmlaStoreConfigurationImpl.USE_VISUAL_EDITOR:
-        this.useVisualEditor = newValue as boolean;
         super.eSet(feature, newValue);
         break;
       case IXmlaStoreConfigurationImpl.MDX:
@@ -365,8 +333,6 @@ export class IXmlaStoreConfigurationImpl extends IBaseConnectionConfigurationImp
         return this._connection !== undefined;
       case IXmlaStoreConfigurationImpl.REQUEST_PARAMS:
         return this._requestParams !== undefined;
-      case IXmlaStoreConfigurationImpl.USE_VISUAL_EDITOR:
-        return this._useVisualEditor !== false;
       case IXmlaStoreConfigurationImpl.MDX:
         return this._mdx !== undefined;
       case IXmlaStoreConfigurationImpl.DRILLDOWN_STATE:
@@ -394,9 +360,6 @@ export class IXmlaStoreConfigurationImpl extends IBaseConnectionConfigurationImp
       case IXmlaStoreConfigurationImpl.REQUEST_PARAMS:
         if (this._requestParams) (this._requestParams as any).eSetContainer?.(null, null);
         this._requestParams = undefined;
-        return;
-      case IXmlaStoreConfigurationImpl.USE_VISUAL_EDITOR:
-        this._useVisualEditor = false;
         return;
       case IXmlaStoreConfigurationImpl.MDX:
         this._mdx = undefined;
@@ -430,7 +393,6 @@ export class IXmlaStoreConfigurationImpl extends IBaseConnectionConfigurationImp
     return {
       connection: this.connection,
       requestParams: this.requestParams,
-      useVisualEditor: this.useVisualEditor,
       mdx: this.mdx,
       drilldownState: this.drilldownState,
       pollingInterval: this.pollingInterval,

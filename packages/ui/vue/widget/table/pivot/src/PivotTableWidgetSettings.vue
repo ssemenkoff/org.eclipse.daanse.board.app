@@ -14,7 +14,8 @@ Contributors:
 import { randomUUID } from 'org.eclipse.daanse.board.app.lib.core'
 import { computed, ref, onMounted, watch, markRaw } from 'vue'
 import { VariableInput } from 'org.eclipse.daanse.board.app.ui.vue.variable.components'
-import { VariableWrapper, useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { VariableWrapper, describeClass, registerModelDocs, useEObject, useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import ecore from '../model/model.ecore?raw'
 import { PivotTable } from './gen/PivotTable'
 import type { LevelStyle } from './gen/LevelStyle'
 import { LevelStyleImpl } from './gen/LevelStyleImpl'
@@ -32,6 +33,31 @@ type ConditionType = 'greaterThan' | 'lessThan' | 'equals' | 'notEquals' | 'betw
 
 const widgetSettings = defineModel<PivotTable>({ required: true });
 const { t } = useTranslation('tablePivot');
+
+/*
+ * The lists are shown through this, never straight off the model value: an
+ * entry added leaves the settings object the same, and the section went on
+ * saying there was none until it was opened again.
+ */
+const watched = useEObject<PivotTable>(() => widgetSettings.value)
+const rowLevels = computed<LevelStyle[]>(() => asArray(watched.value?.rowLevelStyles))
+const columnLevels = computed<LevelStyle[]>(() => asArray(watched.value?.columnLevelStyles))
+const rules = computed<ConditionalFormat[]>(() => asArray(watched.value?.conditionalFormats))
+
+/*
+ * A new entry with the model's own defaults. The generator writes them into
+ * plain features; one held by a wrapper starts without a value, and the
+ * generated package does not carry it - so it is read off the model file.
+ */
+const modelUri = registerModelDocs(ecore)
+function withDefaults<T extends LevelStyleImpl | ConditionalFormatImpl>(entry: T): T {
+  const described = modelUri ? describeClass(modelUri, entry.eClass().getName()!) : undefined
+  for (const { name, defaultValue } of described?.features ?? []) {
+    const held = (entry as any)[name]
+    if (defaultValue && held instanceof VariableWrapper && held.value === undefined) held.value = defaultValue
+  }
+  return entry
+}
 
 
 /* Pages and chapters: only shown when the query puts something on axis 2. */
@@ -89,7 +115,7 @@ const addRowLevelStyle = () => {
     widgetSettings.value.rowLevelStyles = [] as any
   }
   const nextLevel = widgetSettings.value.rowLevelStyles.length
-  const newStyle = new LevelStyleImpl()
+  const newStyle = withDefaults(new LevelStyleImpl())
   newStyle.level = nextLevel
   listAdd(widgetSettings.value.rowLevelStyles, newStyle)
 }
@@ -103,7 +129,7 @@ const addColumnLevelStyle = () => {
     widgetSettings.value.columnLevelStyles = [] as any
   }
   const nextLevel = widgetSettings.value.columnLevelStyles.length
-  const newStyle = new LevelStyleImpl()
+  const newStyle = withDefaults(new LevelStyleImpl())
   newStyle.level = nextLevel
   listAdd(widgetSettings.value.columnLevelStyles, newStyle)
 }
@@ -132,7 +158,7 @@ const addConditionalFormat = () => {
     widgetSettings.value.conditionalFormats = [] as any
   }
   const priority = widgetSettings.value.conditionalFormats.length
-  const newFormat = new ConditionalFormatImpl()
+  const newFormat = withDefaults(new ConditionalFormatImpl())
   newFormat.id = generateId()
   newFormat.priority = priority
   listAdd(widgetSettings.value.conditionalFormats, newFormat)
@@ -173,13 +199,13 @@ const needsResultColors = (type?: string) => {
   </section>
   <section class="settings-section" data-section-id="navigation" :data-section="t('Settings.sections.navigation')">
     <div class="settings-container">
-      <DSelect :label="t('Settings.navigation.mode')" v-model="widgetSettings.mode" :options="modeOptions" value-key="value" />
-      <DSelect :label="t('Settings.navigation.cascadeDepth')" v-model="widgetSettings.cascadeDepth" :options="cascadeDepthOptions" value-key="value" />
+      <DSelect :label="t('Settings.navigation.mode')" v-model="widgetSettings.mode" :options="modeOptions" value-key="value" label-key="text" />
+      <DSelect :label="t('Settings.navigation.cascadeDepth')" v-model="widgetSettings.cascadeDepth" :options="cascadeDepthOptions" value-key="value" label-key="text" />
       <DInput v-model="widgetSettings.measure" :label="t('Settings.navigation.measure')" />
-      <DSelect :label="t('Settings.navigation.scale')" v-model="widgetSettings.scaleNormalization" :options="normalizationOptions" value-key="value" />
+      <DSelect :label="t('Settings.navigation.scale')" v-model="widgetSettings.scaleNormalization" :options="normalizationOptions" value-key="value" label-key="text" />
       <DCheckbox v-model="widgetSettings.divergingScale" :label="t('Settings.navigation.diverging')" />
-      <DSelect :label="t('Settings.navigation.compareLayout')" v-model="widgetSettings.compareLayout" :options="compareLayoutOptions" value-key="value" />
-      <DSelect :label="t('Settings.navigation.diffType')" v-model="widgetSettings.diffType" :options="diffTypeOptions" value-key="value" />
+      <DSelect :label="t('Settings.navigation.compareLayout')" v-model="widgetSettings.compareLayout" :options="compareLayoutOptions" value-key="value" label-key="text" />
+      <DSelect :label="t('Settings.navigation.diffType')" v-model="widgetSettings.diffType" :options="diffTypeOptions" value-key="value" label-key="text" />
       <DInput v-model.number="widgetSettings.significanceThreshold" type="number" :label="t('Settings.navigation.threshold')" />
       <DCheckbox v-model="widgetSettings.hideUnchanged" :label="t('Settings.navigation.hideUnchanged')" />
       <DInput v-model.number="widgetSettings.matrixLimit" type="number" :label="t('Settings.navigation.matrixLimit')" />
@@ -286,8 +312,9 @@ const needsResultColors = (type?: string) => {
         </VariableInput>
         <DSelect
           :label="t('Settings.textAlign')"
+          :hint="t('Settings.textAlignHint')"
           v-model="widgetSettings.cellTextAlign"
-          :options="textAlignOptions" value-key="value" />
+          :options="textAlignOptions" value-key="value" label-key="text" />
       </div>
     </div>
   </section>
@@ -304,7 +331,7 @@ const needsResultColors = (type?: string) => {
       </div>
 
       <div
-        v-for="(levelStyle, index) in widgetSettings.rowLevelStyles"
+        v-for="(levelStyle, index) in rowLevels"
         :key="`row_level_${index}`"
         class="level-card"
       >
@@ -340,7 +367,7 @@ const needsResultColors = (type?: string) => {
           :step="100" />
       </div>
 
-      <div v-if="!widgetSettings.rowLevelStyles?.length" class="empty-state">
+      <div v-if="!rowLevels.length" class="empty-state">
         {{ t('Settings.noLevels') }}
       </div>
     </div>
@@ -358,7 +385,7 @@ const needsResultColors = (type?: string) => {
       </div>
 
       <div
-        v-for="(levelStyle, index) in widgetSettings.columnLevelStyles"
+        v-for="(levelStyle, index) in columnLevels"
         :key="`col_level_${index}`"
         class="level-card"
       >
@@ -394,7 +421,7 @@ const needsResultColors = (type?: string) => {
           :step="100" />
       </div>
 
-      <div v-if="!widgetSettings.columnLevelStyles?.length" class="empty-state">
+      <div v-if="!columnLevels.length" class="empty-state">
         {{ t('Settings.noLevels') }}
       </div>
     </div>
@@ -412,7 +439,7 @@ const needsResultColors = (type?: string) => {
       </div>
 
       <div
-        v-for="(rule, index) in widgetSettings.conditionalFormats"
+        v-for="(rule, index) in rules"
         :key="rule.id"
         class="level-card"
       >
@@ -424,7 +451,7 @@ const needsResultColors = (type?: string) => {
         <DSelect
           :label="t('Settings.conditionType')"
           v-model="rule.conditionType"
-          :options="conditionTypeOptions" value-key="value" />
+          :options="conditionTypeOptions" value-key="value" label-key="text" />
 
         <!-- Numerische Vergleiche -->
         <DInput
@@ -490,7 +517,7 @@ const needsResultColors = (type?: string) => {
           :min="0" />
       </div>
 
-      <div v-if="!widgetSettings.conditionalFormats?.length" class="empty-state">
+      <div v-if="!rules.length" class="empty-state">
         {{ t('Settings.noRules') }}
       </div>
     </div>
@@ -535,11 +562,11 @@ const needsResultColors = (type?: string) => {
 }
 
 .level-card {
-  border: 1px solid #ddd;
+  border: 1px solid var(--color-divider);
   padding: 16px;
   border-radius: 4px;
   margin-bottom: 12px;
-  background: #fafafa;
+  background: var(--color-raised);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -555,16 +582,18 @@ const needsResultColors = (type?: string) => {
   padding: 20px;
   text-align: center;
   color: var(--color-dim);
-  background: #f5f5f5;
+  background: var(--color-raised);
   border-radius: 4px;
 }
 
 .color-scale-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
 .color-scale-row > * {
-  flex: 1;
+  flex: 1 1 180px;
+  min-width: 0;
 }
 </style>

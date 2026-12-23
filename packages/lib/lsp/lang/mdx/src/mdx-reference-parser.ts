@@ -29,7 +29,8 @@ export type MdxCompletionContext =
     }
   | { kind: 'none' } // inside a string/line-comment — caller suppresses suggestions
 
-const CLOSED_SEGMENT = /\[(?:[^\]]|\]\])*\]/.source
+/* [Name], &[key], or a composite key &[2012]&[1]. */
+const CLOSED_SEGMENT = /&?\[(?:[^\]]|\]\])*\](?:&\[(?:[^\]]|\]\])*\])*/.source
 
 function unquote(bracketed: string): string {
   return bracketed.slice(1, -1).replace(/\]\]/g, ']')
@@ -108,13 +109,13 @@ export function parseMdxCompletionContext(
   // after it), which needs its own allowance separate from the dot-repeat
   // group or it's invisible to this regex entirely.
   const chainRegex = new RegExp(
-    `((?:${CLOSED_SEGMENT}\\.)*(?:${CLOSED_SEGMENT})?)\\.?(\\[(?:[^\\]]|\\]\\])*|[A-Za-z_]\\w*)?$`,
+    `((?:${CLOSED_SEGMENT}\\.)*(?:${CLOSED_SEGMENT})?)\\.?(&?\\[(?:[^\\]]|\\]\\])*|[A-Za-z_]\\w*)?$`,
   )
   const chainMatch = chainRegex.exec(lineTextBeforeCursor)
   if (chainMatch) {
     const closedRun = chainMatch[1] ?? ''
     const partial = chainMatch[2] ?? ''
-    const isOpenBracketPartial = partial.startsWith('[')
+    const isOpenBracketPartial = /^&?\[/.test(partial)
 
     // closedRun is `[Seg1].[Seg2].` (possibly empty) — extract each closed
     // segment via its own regex rather than a naive `.`-split, since

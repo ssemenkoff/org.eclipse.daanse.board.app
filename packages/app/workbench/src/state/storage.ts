@@ -18,6 +18,9 @@
 
 const PREFIX = 'daanse.workbench.'
 
+/** The key a value is stored under, as another tab's storage event names it. */
+export const storedAs = (key: string) => PREFIX + key
+
 export function readStored<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(PREFIX + key)

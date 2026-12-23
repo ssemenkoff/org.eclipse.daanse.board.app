@@ -56,7 +56,7 @@ function load(entry: HistoryEntry) {
 
 function again(entry: HistoryEntry) {
   load(entry)
-  void wb.run(wb.activeTab.value, entry.mdx)
+  void wb.runAgain(entry)
 }
 
 /* In the language on screen, not the browser's: a German workbench reads 27.10.2026, 14:03:11. */
@@ -79,7 +79,7 @@ const time = (ms: number) => format.date(ms, { dateStyle: 'short', timeStyle: 'm
             {{ time(entry.time) }}
             <template v-if="entry.cube"> · {{ entry.cube }}</template>
             <template v-if="entry.durationMs !== undefined"> · {{ format.number(entry.durationMs) }} ms</template>
-            <template v-if="entry.size !== undefined"> · {{ t('History.size', { count: entry.size }) }}</template>
+            <template v-if="entry.size !== undefined"> · {{ entry.unit === 'rows' ? t('History.rows', { count: entry.size }) : t('History.size', { count: entry.size }) }}</template>
             <template v-if="entry.outcome !== 'ok'"> · {{ t(`History.${entry.outcome}`) }}</template>
           </span>
           <code class="entry__mdx">{{ oneLine(entry.mdx) }}</code>

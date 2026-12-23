@@ -59,6 +59,16 @@ describe('the navigation store', () => {
     expect(store.diffType.value).toBe('absolute')
   })
 
+  it('finds its slice again after an answer that failed in between', async () => {
+    const { store, data: shown } = storeFor()
+    store.select({ axis2: Q2, axis3: USA })
+    shown.value = null
+    await nextTick()
+    shown.value = salesCellset()
+    await nextTick()
+    expect(store.state.slice).toEqual({ axis2: Q2, axis3: USA })
+  })
+
   it('ignores a slice the cellset does not have', () => {
     const { store } = storeFor()
     store.select({ axis2: 99, axis3: 0 })

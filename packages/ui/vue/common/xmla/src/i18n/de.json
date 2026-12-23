@@ -18,17 +18,16 @@
     "chosen": "Gewählt: {{name}}"
   },
   "Tree": {
+    "sets": "Benannte Sets",
+    "dimensions": "Dimensionen",
     "collapse": "Zuklappen",
     "expand": "Aufklappen",
     "loading": "Wird geladen"
   },
   "PivotTable": {
-    "openCellPropertiesButton": "Zelleigenschaften öffnen",
     "drillthroughButton": "Drillthrough",
     "drillDownButton": "Drilldown",
     "drillUpButton": "Drillup",
-    "openButton": "Elementeigenschaften öffnen",
-    "showButton": "Hierarchie-Eigenschaften zeigen",
     "drillthroughTitle": "Drillthrough-Details",
     "drillthroughLoading": "Die Zeilen hinter der Zelle werden geladen…",
     "drillthroughFailed": "Die Zeilen hinter der Zelle konnten nicht geladen werden.",

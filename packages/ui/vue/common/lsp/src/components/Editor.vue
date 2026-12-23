@@ -80,14 +80,16 @@ const status = ref<'starting' | 'ready' | 'failed'>('starting')
 const errorMessage = ref('')
 
 let handle: EditorHandle | undefined
+let unmounted = false
 
 onMounted(async () => {
   if (!container.value) {
     return
   }
   try {
-    handle = await createEditor({
+    const created = await createEditor({
       parent: container.value,
+      wanted: () => !unmounted,
       language: props.language,
       uri: props.uri,
       text: props.text,
@@ -101,6 +103,8 @@ onMounted(async () => {
         if (docChanged) emit('textChanged', view.state.doc.toString())
       },
     })
+    if (!created) return
+    handle = created
     status.value = 'ready'
     emit('ready')
     emit('update', handle.view)
@@ -125,6 +129,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  unmounted = true
   handle?.destroy()
   handle = undefined
 })

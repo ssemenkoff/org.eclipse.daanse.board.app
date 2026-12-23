@@ -32,6 +32,8 @@ const props = withDefaults(
     /** The CSV's file name, without the extension. */
     fileName?: string
     limit?: number
+    /** Columns sorted by another one's values: a number as it is written - 37,792 - by the number itself. */
+    sortAs?: Record<string, string>
   }>(),
   { limit: 2000, fileName: 'rows' },
 )
@@ -55,7 +57,8 @@ const sorted = computed(() => {
   const column = sortBy.value
   if (!column) return props.rows
   const order = descending.value ? -1 : 1
-  return [...props.rows].sort((a, b) => order * compare(a[column], b[column]))
+  const by = props.sortAs?.[column] ?? column
+  return [...props.rows].sort((a, b) => order * compare(a[by], b[by]))
 })
 const visible = computed(() => sorted.value.slice(0, props.limit))
 

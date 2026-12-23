@@ -30,12 +30,14 @@ import {
   combinationsOf,
   getCell,
   getSlice,
+  labelsOf,
   permuteAxes,
   pivotSlice,
   positionsOf,
   type Cellset,
   type SliceRef,
   xmlaQueryDetails,
+  withColumn,
   MetadataStore,
 } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import { WORKBENCH, type RunResult } from '../state/workbench'
@@ -64,7 +66,9 @@ const views = computed(() => [
   { id: 'raw', label: t('Results.raw') },
 ])
 
-const cellset = computed<Cellset | null>(() => (props.result?.kind === 'cellset' ? (props.result.cellset ?? null) : null))
+const answered = computed<Cellset | null>(() => (props.result?.kind === 'cellset' ? (props.result.cellset ?? null) : null))
+/* A statement without axes answers with one cell; drawn as a table of one column. */
+const cellset = computed<Cellset | null>(() => (answered.value ? withColumn(answered.value, t('Results.value')) : null))
 
 /*
  * The cube lays out the answer itself, from its hierarchies rather than its
@@ -160,6 +164,11 @@ const pivotData = computed(() => {
 
 const matrix = computed(() => (turned.value && !tooMany.value ? getSlice(turned.value, slice.value, locale.value) : null))
 
+const gridLabels = computed(() => ({
+  columns: turned.value ? labelsOf(turned.value, 0) : [],
+  rows: turned.value ? labelsOf(turned.value, 1) : [],
+}))
+
 /* `SELECT {} ON COLUMNS`: an answer with an axis that holds nothing has no cell to draw. */
 const noPositions = computed(() => !!cellset.value?.axes.some(axis => axis.positions.length === 0))
 
@@ -167,26 +176,27 @@ const cellCount = computed(() => (cellset.value ? Object.keys(cellset.value.cell
 const shape = computed(() => cellset.value?.axes.map((axis, i) => `${axisName(i)} ${axis.positions.length}`).join(' × ') ?? '')
 
 /* One line per cell, a column per axis: what more than two axes read as. */
-const listRows = computed(() => {
-  const c = turned.value
+function rowsOf(c: Cellset | null | undefined, most = Infinity) {
   if (!c) return []
   const rows: Record<string, unknown>[] = []
+  const labels = c.axes.map((_, axis) => labelsOf(c, axis))
   const columns = positionsOf(c, 0)
   const rest = c.axes.length > 1 ? combinationsOf(c, 1) : [[]]
   for (const tail of rest) {
     for (const column of columns) {
+      if (rows.length >= most) return rows
       const coords = [column.index, ...tail]
       const cell = getCell(c, coords, locale.value)
       const row: Record<string, unknown> = {}
-      coords.forEach((at, axis) => (row[axisName(axis)] = c.axes[axis].positions[at]?.label ?? ''))
+      coords.forEach((at, axis) => (row[axisName(axis)] = labels[axis][at] ?? ''))
       row.Value = cell?.value ?? ''
       row.Formatted = cell?.formatted ?? ''
       rows.push(row)
     }
-    if (rows.length > 50000) break
   }
   return rows
-})
+}
+const listRows = computed(() => rowsOf(turned.value))
 
 /* ---- taking the result away --------------------------------------- */
 
@@ -205,7 +215,7 @@ function downloadJson() {
  * command. Excel connects to the server itself and asks for a password.
  */
 function downloadOdc(query: boolean) {
-  const connection = wb.active.value
+  const connection = props.result?.connection
   if (!connection || !props.result) return
   const file = odcFor(connection, props.result, wb.lcid.value, query)
   saveFile(file.name, file.content, 'text/x-ms-odc;charset=utf-8')
@@ -255,9 +265,9 @@ watch(queryDetailsOpen, async open => {
 })
 const queryDetails = computed(() => {
   const result = props.result
-  if (!wb.showQueryDetails.value || !result || !cellset.value) return []
+  if (!wb.showQueryDetails.value || !result || !answered.value) return []
   return [
-    xmlaQueryDetails(cellset.value, {
+    xmlaQueryDetails(answered.value, {
       statement: result.statement,
       server: result.connection?.url,
       connection: result.connection?.name,
@@ -317,8 +327,8 @@ const rawText = computed(() => {
         <DCheckbox v-model="wb.showQueryDetails.value" :label="t('Results.queryDetails')" />
         <DButton size="sm" intent="quiet" :title="t('Results.csvHint')" @click="download"><DIcon name="download" size="sm" /> CSV</DButton>
         <DButton size="sm" intent="quiet" :title="t('Results.jsonHint')" @click="downloadJson">JSON</DButton>
-        <DButton size="sm" intent="quiet" :disabled="!wb.active.value" :title="t('Results.excelHint')" @click="downloadOdc(false)">{{ t('Results.excel') }}</DButton>
-        <DButton size="sm" intent="quiet" :disabled="!wb.active.value" :title="t('Results.excelQueryHint')" @click="downloadOdc(true)">{{ t('Results.excelQuery') }}</DButton>
+        <DButton size="sm" intent="quiet" :disabled="!result.connection" :title="t('Results.excelHint')" @click="downloadOdc(false)">{{ t('Results.excel') }}</DButton>
+        <DButton size="sm" intent="quiet" :disabled="!result.connection" :title="t('Results.excelQueryHint')" @click="downloadOdc(true)">{{ t('Results.excelQuery') }}</DButton>
       </div>
 
       <div v-if="zones && cellset.axes.length > 1 && view !== 'cube'" class="results__axes">
@@ -360,16 +370,16 @@ const rawText = computed(() => {
           @on-rollback-transaction="writeback('ROLLBACK TRANSACTION', true)"
           @on-expand="wb.notify('Notice.expandDesigner')"
         />
-        <table v-else-if="view === 'grid' && matrix" class="grid">
+        <table v-else-if="view === 'grid' && matrix" class="cell-grid">
           <thead>
             <tr>
               <th />
-              <th v-for="column in matrix.columns" :key="column.key" :title="column.key">{{ column.label }}</th>
+              <th v-for="column in matrix.columns" :key="column.key" :title="column.key">{{ gridLabels.columns[column.index] }}</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="(row, r) in matrix.cells" :key="r">
-              <th :title="matrix.rows[r]?.key">{{ matrix.rows[r]?.label ?? '' }}</th>
+              <th :title="matrix.rows[r]?.key">{{ matrix.rows[r] ? gridLabels.rows[matrix.rows[r].index] : '' }}</th>
               <td v-for="(cell, c) in row" :key="c" :title="cell ? String(cell.value) : ''">{{ cell?.formatted ?? '' }}</td>
             </tr>
           </tbody>
@@ -381,7 +391,7 @@ const rawText = computed(() => {
           v-model:hidden-measures="cubeHidden"
           :cellset="cellset"
         />
-        <RowsetGrid v-else-if="view === 'list'" :rows="listRows" file-name="mdx-cells" />
+        <RowsetGrid v-else-if="view === 'list'" :rows="listRows" :sort-as="{ Formatted: 'Value' }" file-name="mdx-cells" />
         <pre v-else-if="view === 'raw'" class="raw">{{ rawText }}</pre>
       </div>
       <DQueryDetails
@@ -443,6 +453,7 @@ const rawText = computed(() => {
 
 .results__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 2px 8px;
@@ -450,8 +461,15 @@ const rawText = computed(() => {
   flex: none;
 }
 
+/* On a narrow pane the buttons take a row of their own, not the tabs six. */
+.results__bar :deep(.tabs) {
+  flex: none;
+  max-width: 100%;
+}
+
 .results__summary {
   margin-left: auto;
+  min-width: 0;
   color: var(--color-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -532,26 +550,27 @@ const rawText = computed(() => {
   pointer-events: none;
 }
 
-.grid {
+/* Not "grid": the utility class of that name lays out the page, not a table. */
+.cell-grid {
   border-collapse: collapse;
   font-family: var(--font-mono);
 }
 
-.grid th,
-.grid td {
+.cell-grid th,
+.cell-grid td {
   padding: 3px 8px;
   border: 1px solid var(--color-divider);
   white-space: nowrap;
 }
 
-.grid thead th,
-.grid tbody th {
+.cell-grid thead th,
+.cell-grid tbody th {
   background: var(--color-raised);
   text-align: left;
   font-weight: 600;
 }
 
-.grid td {
+.cell-grid td {
   text-align: right;
 }
 

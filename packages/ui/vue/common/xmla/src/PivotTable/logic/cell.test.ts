@@ -12,7 +12,7 @@
  **********************************************************************/
 
 import { describe, expect, it } from 'vitest'
-import { cellColor, cellIds, cellStyle, cellText, fontFlagStyles, isCellEditable } from './cell'
+import { cellColor, cellError, cellIds, cellStyle, cellText, fontFlagStyles, isCellEditable } from './cell'
 import type { PivotData } from './types'
 
 const defaults = { textColor: '#000', backgroundColor: '#fff', fontSize: 14, textAlign: 'left' as const }
@@ -20,8 +20,9 @@ const noFormat = () => null
 
 describe('cellColor', () => {
   it('turns the numeric colour property into hex', () => {
-    expect(cellColor(255)).toBe('#0000ff')
-    expect(cellColor('16711680')).toBe('#ff0000')
+    // As RGB() counts: red is the lowest byte.
+    expect(cellColor(255)).toBe('#ff0000')
+    expect(cellColor('16711680')).toBe('#0000ff')
   })
 
   it('ignores missing or invalid values', () => {
@@ -62,10 +63,15 @@ describe('cellStyle', () => {
 
   it('applies server cell properties', () => {
     const style = cellStyle({ Value: 1, FORE_COLOR: 255, BACK_COLOR: 0, FONT_FLAGS: '1', FONT_SIZE: '9' }, defaults, noFormat)
-    expect(style.color).toBe('#0000ff')
+    expect(style.color).toBe('#ff0000')
     expect(style['background-color']).toBe('#000000')
     expect(style['font-weight']).toBe(800)
     expect(style['font-size']).toBe('9px')
+  })
+
+  it('reads the names the servers send the properties under', () => {
+    const style = cellStyle({ Value: 1, ForeColor: '255', BackColor: '65280', FontFlags: '2' }, defaults, noFormat)
+    expect(style).toMatchObject({ color: '#ff0000', 'background-color': '#00ff00', 'font-style': 'italic' })
   })
 
   it('lets conditional formats override server properties', () => {
@@ -99,6 +105,23 @@ describe('cellText', () => {
     expect(cellText({ Value: 1234.5 }, german)).toBe('1.234,5')
     expect(cellText({ FmtValue: '1234.567' }, german)).toBe('1.234,567')
     expect(cellText({ Value: 1234.5 }, english)).toBe('1,234.5')
+  })
+
+  it('leaves a number the way the cube formatted it', () => {
+    expect(cellText({ Value: '641.7', FmtValue: '641.70' }, german)).toBe('641.70')
+    expect(cellText({ Value: '304', FmtValue: '304.00' }, english)).toBe('304.00')
+    expect(cellText({ Value: '1997', FmtValue: '1997', FormatString: '0' }, english)).toBe('1997')
+    expect(cellText({ Value: '1997', FmtValue: '1997', FormatString: 'Standard' }, english)).toBe('1,997')
+    // Nothing said of a format, and a text: both as the server wrote them, as the grid shows them.
+    expect(cellText({ Value: '1997', FmtValue: '1997' }, english)).toBe('1997')
+    expect(cellText({ Value: '2012', FmtValue: '2012', FormatString: 'Standard', __attrs: { ValueType: 'string' } } as any, english)).toBe('2012')
+  })
+
+  it('says that a cell failed, and why', () => {
+    const cell = { Value: { Error: { ErrorCode: '1', Description: 'overflow' } }, FmtValue: { Error: { ErrorCode: '1', Description: 'overflow' } } }
+    expect(cellText(cell, english)).toBe('#Error')
+    expect(cellError(cell)).toBe('overflow')
+    expect(cellText({ Value: {} }, english)).toBe('')
   })
 
   it('keeps text and blank values as they are', () => {

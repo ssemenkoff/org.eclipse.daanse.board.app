@@ -21,7 +21,7 @@
  * the bundles a board uses, used here directly.
  */
 
-import { computed, reactive, ref, shallowRef, watch, type InjectionKey, type Ref, type ShallowRef } from 'vue'
+import { computed, markRaw, reactive, ref, shallowRef, watch, type InjectionKey, type Raw, type Ref, type ShallowRef } from 'vue'
 import type { ActivationContext } from 'org.eclipse.daanse.board.app.lib.core'
 
 type ServiceRegistry = ActivationContext['services']
@@ -40,7 +40,7 @@ import {
   isTabularStatement,
   parseCellset,
   tabularRows,
-  columnsOf,
+  tabularColumns,
   type Cellset,
 } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import {
@@ -52,7 +52,7 @@ import {
   type SavedConnection,
 } from './connections'
 import { clearHistory, loadHistory, recordHistory, type HistoryEntry } from './history'
-import { readStored, writeStored } from './storage'
+import { readStored, writeStored, storedAs } from './storage'
 import { sharedFromHash, type SharedQuery } from './share'
 import { emptyMetadata, loadCubeMetadata, type CubeMetadata } from './metadata'
 
@@ -155,7 +155,7 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
     try {
       return connectionRepository.getConnection(current.uid) as unknown as XmlaConnection
     } catch {
-      connectionRepository.registerConnection(current.uid, 'xmla', connectionConfig(current) as any)
+      register(current)
       return connectionRepository.getConnection(current.uid) as unknown as XmlaConnection
     }
   }
@@ -168,15 +168,39 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
 
   /** Discover with the LCID the topbar says. */
   async function discover(requestType: string, restrictions: Record<string, unknown> = {}): Promise<any[]> {
+    // Read before anything is awaited: the server and its catalog are those of one moment.
+    // Asked about another catalog, eMondrian answers nothing unless the property names that one too.
+    const inCatalog = String(restrictions.CATALOG_NAME ?? '') || catalog.value
+    const properties = { LocaleIdentifier: String(lcid.value), ...(inCatalog ? { Catalog: inCatalog } : {}) }
     const client = await api()
-    return client.discover(requestType, restrictions as any, { LocaleIdentifier: String(lcid.value), ...(catalog.value ? { Catalog: catalog.value } : {}) })
+    return client.discover(requestType, restrictions as any, properties)
   }
+
+  /*
+   * Another tab of the workbench keeps the same list: what it adds or runs
+   * is taken over here, or this tab's next write would undo it. The server
+   * open here stays, even if the other tab removed it.
+   */
+  function fromAnotherTab(event: StorageEvent) {
+    if (event.key === storedAs('connections')) {
+      const list = loadConnections()
+      const current = saved.value.find(c => c.uid === activeId.value)
+      saved.value = [...list.filter(c => c.uid !== current?.uid), ...(current ? [current] : [])]
+    } else if (event.key === storedAs('history')) history.value = loadHistory()
+  }
+  window.addEventListener('storage', fromAnotherTab)
 
   function persistConnection(next: SavedConnection) {
     const others = saved.value.filter(c => c.uid !== next.uid)
     saved.value = next.preset ? others : [...others, next]
     storeConnections(saved.value)
   }
+
+  /*
+   * The catalog each live connection was built with. A preset is never
+   * saved, so what is kept of it does not say which catalog it is on.
+   */
+  const registered = new Map<string, string>()
 
   /* The live object follows the saved one: a new catalog is a new init. */
   function register(current: SavedConnection) {
@@ -186,11 +210,20 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
       // It was not there yet.
     }
     connectionRepository.registerConnection(current.uid, 'xmla', connectionConfig(current) as any)
+    registered.set(current.uid, current.catalog)
   }
+
+  /*
+   * Which switch of server or catalog is the current one. A later choice
+   * overtakes an earlier one still waiting for its server: what the earlier
+   * one is then answered belongs to a place already left.
+   */
+  let turn = 0
 
   async function open(uid: string, prefer: { catalog?: string; cube?: string } = {}) {
     const found = connections.value.find(c => c.uid === uid)
     if (!found) return
+    const at = ++turn
     const target = { ...found, catalog: prefer.catalog ?? found.catalog, cube: prefer.cube ?? found.cube }
     activeId.value = uid
     writeStored('active', uid)
@@ -217,36 +250,49 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
        */
       if (!target.catalog) {
         target.catalog = await firstCatalog(target)
+        if (at !== turn) return
         persistConnection({ ...found, catalog: target.catalog })
       }
       register(target)
       const list = await discover('DBSCHEMA_CATALOGS')
+      if (at !== turn) return
       catalogs.value = list
       const names = list.map(row => String(row.CATALOG_NAME))
       catalog.value = names.includes(target.catalog) ? target.catalog : (names[0] ?? '')
-      await useCatalog(catalog.value, target.cube)
+      await enterCatalog(at, catalog.value, target.cube)
+      if (at !== turn) return
       failing.value = failing.value.filter(id => id !== uid)
     } catch (error) {
+      if (at !== turn) return
       connectionError.value = describe(error)
       if (!failing.value.includes(uid)) failing.value = [...failing.value, uid]
       if (error instanceof NoCatalogs) notify('Notice.noCatalogs', 'error', { url: target.url })
       else notify('Notice.connectFailed', 'error', { error: connectionError.value })
       log.warn('connect failed', error)
     } finally {
-      connecting.value = false
+      if (at === turn) connecting.value = false
     }
   }
 
   async function useCatalog(name: string, preferredCube?: string) {
+    const at = ++turn
+    try {
+      await enterCatalog(at, name, preferredCube)
+    } finally {
+      // Also where it overtook the opening of the server.
+      if (at === turn) connecting.value = false
+    }
+  }
+
+  async function enterCatalog(at: number, name: string, preferredCube?: string) {
     const current = active.value
     if (!current) return
     catalog.value = name
-    if (current.catalog !== name) {
-      const next = { ...current, catalog: name }
-      persistConnection(next)
-      register(next)
-    }
+    const next = { ...current, catalog: name }
+    if (current.catalog !== name) persistConnection(next)
+    if (registered.get(current.uid) !== name) register(next)
     const list = name ? await discover('MDSCHEMA_CUBES', { CATALOG_NAME: name }) : []
+    if (at !== turn) return
     cubes.value = list
     const names = list.map(row => String(row.CUBE_NAME))
     const pick = preferredCube && names.includes(preferredCube) ? preferredCube : (names[0] ?? '')
@@ -299,6 +345,9 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
       // Never opened.
     }
     if (activeId.value === uid) {
+      // Whatever that server is still being asked arrives at a place already left.
+      turn++
+      connecting.value = false
       activeId.value = null
       writeStored('active', null)
       catalogs.value = []
@@ -355,6 +404,7 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
         metadataStore.value = loaded
       }
     } catch (error) {
+      if (at !== generation.value) return
       notify('Notice.metadataFailed', 'error', { error: describe(error) })
       log.warn('metadata failed', error)
     } finally {
@@ -402,9 +452,11 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
     if (activeTabId.value === id) activeTabId.value = tabs.value[Math.max(0, index - 1)].id
   }
 
-  /* A shared link brings its query - and, below, the cube it ran on. */
+  /*
+   * A shared link brings its query - and, below, the cube it ran on. It stays
+   * in the address: nothing else keeps the query, and a reload lost it.
+   */
   const shared = sharedFromHash(window.location.hash)
-  if (shared) window.history.replaceState(null, '', window.location.pathname + window.location.search)
   addTab(shared?.text)
 
   /* ---- running ----------------------------------------------------- */
@@ -464,7 +516,7 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
       const client = await api()
       result.api = markRaw(client)
       const tabular = isTabularStatement(text)
-      const response = await client.getMDX(text, catalog.value || undefined, tabular ? 'Tabular' : 'Multidimensional', {
+      const response = await client.getMDX(text, result.catalog || undefined, tabular ? 'Tabular' : 'Multidimensional', {
         signal: controller.signal,
         properties: { LocaleIdentifier: lcid.value },
       })
@@ -473,12 +525,12 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
       result.response = response
       if (tabular) {
         result.rows = tabularRows(response)
-        result.columns = columnsOf(result.rows)
+        result.columns = tabularColumns(response, result.rows, text)
         result.kind = 'rows'
       } else {
         const cellset = parseCellset(response)
         result.cellset = cellset ?? undefined
-        result.kind = cellset && cellset.axes.length > 0 ? 'cellset' : 'empty'
+        result.kind = cellset && (cellset.axes.length > 0 || Object.keys(cellset.cells).length > 0) ? 'cellset' : 'empty'
       }
       result.status = 'done'
     } catch (error) {
@@ -490,16 +542,34 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
       history.value = recordHistory(history.value, {
         mdx: text,
         time: result.startedAt,
-        connection: active.value?.name,
+        connection: result.connection?.name,
+        connectionId: result.connection?.uid,
         catalog: result.catalog,
         cube: result.cube,
         durationMs: result.durationMs,
         outcome: result.status === 'done' ? 'ok' : result.status === 'aborted' ? 'aborted' : 'error',
+        unit: result.kind === 'rows' ? 'rows' : 'cells',
         size: result.kind === 'rows' ? result.rows?.length : result.cellset ? Object.keys(result.cellset.cells).length : undefined,
         error: result.error,
       })
     }
     return result
+  }
+
+  /**
+   * A run from the history, once more and where it was: the same text
+   * against another catalog fails, or answers something else. A server
+   * that is no longer listed leaves the one that is open.
+   */
+  async function runAgain(entry: HistoryEntry) {
+    const tab = activeTab.value
+    const elsewhere = entry.connectionId && entry.connectionId !== activeId.value && connections.value.some(c => c.uid === entry.connectionId)
+    if (elsewhere) await open(entry.connectionId!, { catalog: entry.catalog, cube: entry.cube })
+    else if (entry.catalog && entry.catalog !== catalog.value && catalogs.value.some(row => String(row.CATALOG_NAME) === entry.catalog)) {
+      await useCatalog(entry.catalog, entry.cube)
+    }
+    if (connectionError.value) return
+    return run(tab, entry.mdx)
   }
 
   /** A statement run beside the tab - a writeback - after which the tab runs again. */
@@ -592,6 +662,7 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
     addTab,
     closeTab,
     run,
+    runAgain,
     abort,
     execute,
     history,
@@ -600,6 +671,7 @@ export function createWorkbench(services: ServiceRegistry, log: ModuleLogger) {
     logPaused,
     clearLog: () => (exchanges.value = []),
     dispose() {
+      window.removeEventListener('storage', fromAnotherTab)
       stopTraffic()
       for (const controller of controllers.values()) controller.abort()
       store.value?.destroy?.()

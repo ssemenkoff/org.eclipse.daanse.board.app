@@ -326,6 +326,12 @@ const move = async (event: KeyboardEvent) => {
   font-family: var(--font-sans);
 }
 
+/* Room for the mark, which would stand on the Σ of a total. */
+.minimap__cell.is-mark-a,
+.minimap__cell.is-mark-b {
+  padding-left: 1.75rem;
+}
+
 /* A and B of a comparison, each in its own colour - neither the heat's nor the difference's. */
 .minimap__cell.is-mark-a {
   box-shadow: inset 0 0 0 2px var(--compare-a, var(--color-fn));

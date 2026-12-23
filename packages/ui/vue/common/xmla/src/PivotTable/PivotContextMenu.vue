@@ -36,23 +36,12 @@ const { to: teleportTo, disabled: teleportOff } = useTeleportTarget();
 const items = computed((): { action: MenuAction; label: string }[] => {
   const target = props.target;
   if (!target) return [];
-  if (target.kind === "cell") {
-    return [
-      { action: "openCellProperties", label: t("PivotTable.openCellPropertiesButton") },
-      { action: "drillthrough", label: t("PivotTable.drillthroughButton") },
-    ];
-  }
+  if (target.kind === "cell") return [{ action: "drillthrough", label: t("PivotTable.drillthroughButton") }];
   // drill up is offered on every row member, but not on top-level column members
   const drillupDisabled = target.area === "columns" && target.member.LNum === "0";
   return [
     { action: "drilldown", label: t("PivotTable.drillDownButton") },
-    ...(drillupDisabled
-      ? []
-      : [
-          { action: "drillup" as const, label: t("PivotTable.drillUpButton") },
-          { action: "openMemberProperties" as const, label: t("PivotTable.openButton") },
-        ]),
-    { action: "showMemberProperties", label: t("PivotTable.showButton") },
+    ...(drillupDisabled ? [] : [{ action: "drillup" as const, label: t("PivotTable.drillUpButton") }]),
   ];
 });
 

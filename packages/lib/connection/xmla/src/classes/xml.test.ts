@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Transport, XmlaHttpRequest } from '@eclipse-daanse/xmla-client'
 
-import { XMLAApi } from './xml'
+import { DISCOVERS_AT_ONCE, XMLAApi } from './xml'
 import { XmlaTimeoutError } from '../client/transport'
 import type { SignalledRequest } from '../client/transport'
 
@@ -142,6 +142,45 @@ describe('XMLAApi on the EMF client', () => {
     expect(transport.count('Discover')).toBe(2)
   })
 
+  it('has only a few discovers on the way at once, and a failed one does not hold up the rest', async () => {
+    const { api: xmla, transport } = api()
+    let onTheWay = 0
+    let most = 0
+    const send = transport.send.bind(transport)
+    transport.send = async request => {
+      most = Math.max(most, ++onTheWay)
+      try {
+        return await send(request)
+      } finally {
+        onTheWay--
+      }
+    }
+    transport.failNextDiscover = true
+    const dimensions = Array.from({ length: 22 }, (_, i) => xmla.discover('MDSCHEMA_LEVELS', { DIMENSION_UNIQUE_NAME: `[D${i}]` }))
+    const settled = await Promise.allSettled(dimensions)
+
+    expect(settled.filter(s => s.status === 'fulfilled')).toHaveLength(21)
+    expect(transport.count('Discover')).toBe(22)
+    expect(most).toBe(DISCOVERS_AT_ONCE)
+    // The places are free again.
+    await expect(xmla.discover('MDSCHEMA_LEVELS', { DIMENSION_UNIQUE_NAME: '[Later]' })).resolves.toHaveLength(2)
+  })
+
+  it('refuses an answer that holds nothing but errors, as Analysis Services sends some', async () => {
+    const { api: xmla, transport } = api()
+    const send = transport.send.bind(transport)
+    transport.send = async request => {
+      if (!request.headers.SOAPAction.includes('Execute') || request.body.includes('BeginSession')) return send(request)
+      const body = envelope(
+        '<ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty">' +
+          '<Exception xmlns="urn:schemas-microsoft-com:xml-analysis:exception"/><Messages xmlns="urn:schemas-microsoft-com:xml-analysis:exception">' +
+          '<Error ErrorCode="3238658210" Description="The definition of the w set contains a circular reference."/></Messages></root></return></ExecuteResponse>',
+      )
+      return { status: 200, body, headers: {} }
+    }
+    await expect(xmla.getMDX('SELECT 1', 'FoodMart')).rejects.toThrow('The definition of the w set contains a circular reference.')
+  })
+
   it('shares a discover asked in other words: restrictions in another order, or an empty one beside them', async () => {
     const { api: xmla, transport } = api()
 
@@ -211,6 +250,15 @@ describe('XMLAApi on the EMF client', () => {
     const [first, second] = transport.requests.map(r => r.body)
     expect(first).toMatch(/<Catalog>FoodMart<\/Catalog>/)
     expect(second).toMatch(/<Catalog>Other<\/Catalog>/)
+  })
+
+  it('sends a statement without the semicolon that ends it, which eMondrian refuses', async () => {
+    const { api: xmla, transport } = api()
+    await xmla.getMDX('SELECT FROM [A;B];\n-- all of it\n')
+    await xmla.getMDX('CALCULATE; SELECT FROM [Sales]')
+    const [first, second] = transport.requests.map(r => r.body)
+    expect(first).toContain('SELECT FROM [A;B]</')
+    expect(second).toContain('CALCULATE; SELECT')
   })
 
   it('asks for the tuple format of a multidimensional answer, and for no format of axes in a tabular one', async () => {

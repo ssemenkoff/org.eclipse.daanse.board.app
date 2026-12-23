@@ -57,10 +57,10 @@ function answer(data: Cellset | null) {
   }
 }
 
-function mountWidget(data: Cellset | null = cellset) {
-  const bus = new TinyEmitter()
+function mountWidget(data: Cellset | null = cellset, bus = new TinyEmitter(), id = 'pivot-1') {
+  let requests = 0
   const datasource = {
-    getData: async () => answer(data),
+    getData: async () => (requests++, answer(data)),
     subscribe() {},
     unsubscribe() {},
   }
@@ -71,7 +71,7 @@ function mountWidget(data: Cellset | null = cellset) {
   const wrapper = mount(PivotTableWidget, {
     props: {
       datasourceId: 'ds',
-      id: 'pivot-1',
+      id,
       configv: config.value as unknown as PivotTable,
       'onUpdate:configv': (next: unknown) => { config.value = next as Record<string, unknown> },
     },
@@ -83,7 +83,7 @@ function mountWidget(data: Cellset | null = cellset) {
       },
     },
   })
-  return { wrapper, bus, config }
+  return { wrapper, bus, config, asked: () => requests }
 }
 
 describe('PivotTableWidget with pages and chapters', () => {
@@ -94,11 +94,64 @@ describe('PivotTableWidget with pages and chapters', () => {
     expect(wrapper.findAll('.navigator__mode').map(b => b.text())).toEqual(['Standard', 'Cascade', 'Map', 'Table', 'Tree + tabs', 'Compare'])
   })
 
+  it('shares a page with another one: each hears the other and neither repeats it', async () => {
+    const bus = new TinyEmitter()
+    const said: string[] = []
+    for (const name of [PIVOT_EVENTS.sliceChanged, PIVOT_EVENTS.selectionChanged]) {
+      bus.on(name, () => {
+        said.push(name)
+        // Without an end to it, the page stood still.
+        if (said.length > 20) throw new Error('The two pivots keep each other busy')
+      })
+    }
+    const first = mountWidget(cellset, bus, 'one')
+    const second = mountWidget(cellset, bus, 'two')
+    await flushPromises()
+    expect(said).toEqual([])
+
+    await first.wrapper.findAll('.navigator__mode').find(b => b.text() === 'Map')!.trigger('click')
+    await second.wrapper.findAll('.navigator__mode').find(b => b.text() === 'Map')!.trigger('click')
+    const tiles = first.wrapper.findAll('.minimap__cell')
+    await tiles[1].trigger('click')
+    await flushPromises()
+    expect(said).toEqual([PIVOT_EVENTS.sliceChanged])
+    expect(second.wrapper.findAll('.minimap__cell')[1].classes()).toContain('is-current')
+
+    await tiles[2].trigger('click', { ctrlKey: true })
+    await flushPromises()
+    expect(said.filter(name => name === PIVOT_EVENTS.selectionChanged)).toHaveLength(1)
+    expect(second.wrapper.findAll('.minimap__cell')[2].classes()).toContain('is-selected')
+  })
+
+  it('shows its map though the limit was cleared in the settings', async () => {
+    const { wrapper, config } = mountWidget()
+    await flushPromises()
+    config.value.matrixLimit = ''
+    await wrapper.findAll('.navigator__mode').find(b => b.text() === 'Map')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.minimap__cell').length).toBeGreaterThan(1)
+  })
+
   it('keeps the plain table for two axes', async () => {
     const { wrapper } = mountWidget(null)
     await flushPromises()
     expect(wrapper.find('.navigator').exists()).toBe(false)
     expect(wrapper.find('.pivotTable_container').exists()).toBe(true)
+  })
+
+  it('asks the server again for what the query needs, not for how it is shown', async () => {
+    const { wrapper, config, asked } = mountWidget()
+    await flushPromises()
+    const before = asked()
+    const settings = config.value as any
+    settings.significanceThreshold = 20
+    settings.mode = 'map'
+    await flushPromises()
+    expect(asked()).toBe(before)
+    settings.showRowsProperties = true
+    await flushPromises()
+    expect(asked()).toBeGreaterThan(before)
+    wrapper.unmount()
   })
 
   it('writes the mode to its settings', async () => {
@@ -148,6 +201,23 @@ describe('PivotTableWidget with pages and chapters', () => {
     })
     await flushPromises()
     expect(wrapper.find('.pivot-failed').text()).toBe('The query failed: MDX object [Measures].[Nope] not found')
+  })
+
+  it('keeps the table when a member could not be opened, and says why', async () => {
+    const datasource = { getData: async () => ({ ...answer(cellset), refused: '[Haifa] not found' }), subscribe() {}, unsubscribe() {} }
+    const wrapper = mount(PivotTableWidget, {
+      props: { datasourceId: 'ds', id: 'pivot-4', configv: markRaw({}) as unknown as PivotTable, 'onUpdate:configv': () => {} },
+      global: {
+        provide: {
+          [DATASOURCES as symbol]: { getDatasource: () => datasource },
+          [VARIABLES as symbol]: { getVariable: () => null, getVariables: () => [] },
+          [identifiers.TINY_EMITTER as symbol]: { on() {}, off() {}, emit() {} },
+        },
+      },
+    })
+    await flushPromises()
+    expect(wrapper.find('.pivot-failed').text()).toContain('[Haifa] not found')
+    expect(wrapper.find('.pivotTable_container').exists()).toBe(true)
   })
 
   it('says on the bus which slice it shows, by unique name', async () => {

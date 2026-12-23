@@ -23,6 +23,7 @@
     "fontSize": "Schriftgröße (px)",
     "headerFontWeight": "Kopf: Schriftstärke",
     "textAlign": "Textausrichtung (Zellen)",
+    "textAlignHint": "Gilt für Text. Zahlen bleiben rechts, damit ihre Stellen untereinander stehen.",
     "levelNumber": "Ebene",
     "background": "Hintergrundfarbe",
     "textColor": "Textfarbe",
@@ -83,9 +84,11 @@
   "Widget": {
     "name": "Pivot-Tabelle",
     "loading": "Wird geladen…",
-    "failed": "Die Abfrage ist fehlgeschlagen: {{error}}"
+    "failed": "Die Abfrage ist fehlgeschlagen: {{error}}",
+    "refused": "Der Server konnte das nicht öffnen: {{error}}"
   },
   "Navigation": {
+    "whole": "{{name}} (gesamt)",
     "modes": {
       "standard": "Standard",
       "cascade": "Kaskade",

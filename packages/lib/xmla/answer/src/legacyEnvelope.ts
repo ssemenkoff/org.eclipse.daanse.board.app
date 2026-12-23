@@ -21,7 +21,9 @@ import { EventKind, XmlCursor } from '@eclipse-daanse/emf-xml'
  * - an element becomes a key under its local name
  * - an element seen twice under the same parent becomes an array
  * - attributes go to `__attrs`
- * - an element holding only text becomes that string, attributes dropped
+ * - an element holding only text becomes that string, attributes dropped -
+ *   but a cell says in its own `__attrs.ValueType` when its value is text:
+ *   "007" and the year "2012" are not numbers because they look like one
  */
 
 type LegacyNode = Record<string, any>
@@ -30,6 +32,12 @@ interface Frame {
   name: string
   value: LegacyNode | string
   attrs: Record<string, string>
+}
+
+/* Analysis Services names the type of every value but a text's, eMondrian that one too. */
+function isText(attrs: Record<string, string>): boolean {
+  const type = Object.entries(attrs).find(([name]) => name === 'type' || name.endsWith(':type'))?.[1]
+  return type === undefined || /(^|:)string$/.test(type)
 }
 
 export function toLegacyEnvelope(xml: string): any {
@@ -51,6 +59,9 @@ export function toLegacyEnvelope(xml: string): any {
       const frame = stack.pop()!
       const value = frame.value
       if (typeof value === 'object') value.__attrs = frame.attrs
+      else if (frame.name === 'Value' && stack[stack.length - 1].name === 'Cell' && isText(frame.attrs)) {
+        stack[stack.length - 1].attrs.ValueType = 'string'
+      }
 
       const parent = stack[stack.length - 1].value
       // Mixed content does not occur in XMLA; text wins, as it did before.

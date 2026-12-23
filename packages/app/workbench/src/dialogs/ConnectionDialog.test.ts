@@ -21,7 +21,14 @@ const i18n = { language: 'en', t: (key: string) => key }
 /* The board's connection form, as far as the dialog hands it the config. */
 const Settings = defineComponent({
   props: { config: { type: Object, required: true } },
-  setup: props => () => h('input', { class: 'catalog', value: (props.config as any).catalogName }),
+  setup: props => () => [
+    h('input', { class: 'catalog', value: (props.config as any).catalogName }),
+    h('input', {
+      class: 'cube',
+      value: (props.config as any).cubeName,
+      onInput: (event: Event) => ((props.config as any).cubeName = (event.target as HTMLInputElement).value),
+    }),
+  ],
 })
 
 const server: SavedConnection = {
@@ -68,13 +75,15 @@ describe('editing a server', () => {
     expect(inputs.map(input => input.value)).toContain('Sales')
   })
 
-  it('offers the cubes the open server listed, with the stored one chosen', async () => {
-    const { view } = mountDialog({ open: true, cubes: ['Warehouse', 'Sales'] })
+  it('has one field for the cube, the form\'s, and saves what was typed into it', async () => {
+    const { view, wb } = mountDialog()
     await view.setProps({ modelValue: true })
-    const select = [...document.body.querySelectorAll<HTMLSelectElement>('.connect select')].at(-1)!
-    const options = [...select.options].map(option => option.text)
-    expect(options).toEqual(expect.arrayContaining(['Warehouse', 'Sales']))
-    expect(select.options[select.selectedIndex].text).toBe('Sales')
+    expect([...document.body.querySelectorAll<HTMLInputElement>('.connect input')].filter(input => input.value === 'Sales')).toHaveLength(1)
+    const cube = field('.cube') as HTMLInputElement
+    cube.value = 'Warehouse'
+    cube.dispatchEvent(new Event('input'))
+    await document.body.querySelector('form')!.dispatchEvent(new Event('submit'))
+    expect(wb.addConnection).toHaveBeenCalledWith(expect.objectContaining({ cube: 'Warehouse' }))
   })
 
   it('keeps the cube when the server is saved again', async () => {

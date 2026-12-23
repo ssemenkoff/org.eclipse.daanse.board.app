@@ -111,7 +111,7 @@ describe('getMdxRequest with pages and chapters', () => {
     expect(await request({ pages, settings: { showEmpty: true } })).not.toMatch(/NON EMPTY\s+Hierarchize\(AddCalculatedMembers\(Descendants/)
   })
 
-  it('takes a filtered page axis as the filter says', async () => {
+  it('takes a filtered page axis as the filter says, every level left to choose from', async () => {
     const filtered = {
       ...hierarchy('[Time]'),
       filters: {
@@ -122,7 +122,7 @@ describe('getMdxRequest with pages and chapters', () => {
     }
     const mdx = await request({ pages: [filtered] })
     expect(mdx).toMatch(/SET \[FILTER_[^\]]+\] AS .*\[Time\]\.\[1997\]/s)
-    expect(mdx).toMatch(/Intersect\(AddCalculatedMembers\(\{\[Time\]\.\[Year\]\.members\}\), \[FILTER_[^\]]+\]\)\) DIMENSION PROPERTIES PARENT_UNIQUE_NAME,HIERARCHY_UNIQUE_NAME ON 2/)
+    expect(mdx).toMatch(/Intersect\(Hierarchize\(AddCalculatedMembers\(Descendants\(\{\[Time\]\.\[Year\]\.members\}, \[Time\]\.\[Month\], SELF_AND_BEFORE\)\)\), \[FILTER_[^\]]+\]\)\) DIMENSION PROPERTIES PARENT_UNIQUE_NAME,HIERARCHY_UNIQUE_NAME ON 2/)
   })
 })
 

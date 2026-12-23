@@ -23,6 +23,7 @@ import {
   type CompletionItem,
   type CompletionParams,
 } from 'vscode-languageserver'
+import { isInComment } from '../mdx-comments.js'
 import {
   functionDisplayName,
   functionNames,
@@ -37,6 +38,9 @@ const POSTFIX_CATEGORIES = new Set<MdxFunctionCategory>([
   'metadata',
 ])
 const POSTFIX_EXTRAS = new Set(['MEMBERS'])
+
+/** A line without its finished names and strings: an apostrophe or a // inside one opens nothing. */
+const withoutQuoted = (line: string) => line.replace(/\[(?:[^\]]|\]\])*\]|'(?:[^']|'')*'|"(?:[^"]|"")*"/g, '')
 
 function allowedInPostfix(
   name: string,
@@ -71,14 +75,19 @@ export class MdxCompletionProvider extends DefaultCompletionProvider {
     params: CompletionParams,
     cancelToken?: CancellationToken,
   ): Promise<CompletionList | undefined> {
+    // A comment is prose: Enter at the end of a line would put a keyword into it.
+    if (isInComment(document.textDocument.getText(), document.textDocument.offsetAt(params.position))) {
+      return CompletionList.create([], false)
+    }
     const list = await super.getCompletion(document, params, cancelToken)
     const functions = this.functionCompletions(document, params)
-    const items = [...(list?.items ?? []), ...functions].map(item =>
+    // The parser also takes a few keywords for names after a dot; nobody means `[Drink].CUBE`.
+    const parsed = (list?.items ?? []).filter(
+      item => item.kind !== CompletionItemKind.Keyword || !this.isAfterDot(document, params),
+    )
+    const items = [...parsed, ...functions].map(item =>
       this.replacingTheWholeWord(item, document, params),
     )
-    if (items.length === 0) {
-      return list
-    }
     return CompletionList.create(items, list?.isIncomplete ?? false)
   }
 
@@ -105,6 +114,11 @@ export class MdxCompletionProvider extends DefaultCompletionProvider {
         edit.newText,
       ),
     }
+  }
+
+  protected isAfterDot(document: LangiumDocument, params: CompletionParams): boolean {
+    const offset = document.textDocument.offsetAt(params.position)
+    return /\.\s*\w*$/.test(document.textDocument.getText().slice(0, offset))
   }
 
   protected functionCompletions(
@@ -173,7 +187,7 @@ export class MdxCompletionProvider extends DefaultCompletionProvider {
   }
 
   protected isInsideDelimitedName(lineBefore: string): boolean {
-    const withoutEscapes = lineBefore.replace(/\]\]/g, '')
+    const withoutEscapes = withoutQuoted(lineBefore).replace(/\]\]/g, '')
     let depth = 0
     for (const character of withoutEscapes) {
       if (character === '[') depth++
@@ -183,7 +197,6 @@ export class MdxCompletionProvider extends DefaultCompletionProvider {
   }
 
   protected isInsideStringOrComment(lineBefore: string): boolean {
-    const closedStrings = lineBefore.replace(/'(?:[^']|'')*'/g, '')
-    return closedStrings.includes("'") || closedStrings.includes('//')
+    return /['"]|\/\//.test(withoutQuoted(lineBefore))
   }
 }

@@ -26,6 +26,14 @@ import { AbortableFetchTransport, bounded } from '../client/transport'
 /** How long a request may take when the connection does not say. */
 export const DEFAULT_TIMEOUT_SECONDS = 60
 
+/**
+ * How many Discovers a connection has on the way at once. A cube is asked
+ * about a dimension at a time, and Analysis Services over msmdpump answers
+ * the fifth or sixth request of a burst with 503 - so the rest wait their
+ * turn, with room left for an Execute beside them.
+ */
+export const DISCOVERS_AT_ONCE = 3
+
 export interface XMLAApiOptions {
   url: string
   credentials?: Credentials
@@ -89,6 +97,12 @@ export function isFixedBySession(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /not overwritable/i.test(message)
 }
+
+/**
+ * A statement without the semicolon after it. The grammar takes one and
+ * Analysis Services too; eMondrian answers it with a lexical error.
+ */
+const withoutEnd = (statement: string) => statement.replace(/;(?:\s|(?:--|\/\/)[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*$/, '')
 
 class XMLAApi {
   public url: string
@@ -247,6 +261,23 @@ class XMLAApi {
     return rows.then(list => list.slice())
   }
 
+  private discovering = 0
+  private readonly discoversWaiting: (() => void)[] = []
+
+  /** Runs a Discover once fewer than DISCOVERS_AT_ONCE are on the way, first come, first sent. */
+  private async inTurn<T>(send: () => Promise<T>): Promise<T> {
+    // A place is handed on, not given back, so nobody gets in between.
+    if (this.discovering < DISCOVERS_AT_ONCE) this.discovering++
+    else await new Promise<void>(resolve => this.discoversWaiting.push(resolve))
+    try {
+      return await send()
+    } finally {
+      const next = this.discoversWaiting.shift()
+      if (next) next()
+      else this.discovering--
+    }
+  }
+
   private async sendDiscover(
     requestType: string,
     restrictions: Restrictions,
@@ -256,7 +287,9 @@ class XMLAApi {
       .filter(([, value]) => value !== undefined && value !== '')
       .map(([name, value]) => ({ name, value: String(value) }))
 
-    const xml = await this.withSession(() => this.client.discoverRaw(requestType, entries, propertyList(properties)))
+    const xml = await this.inTurn(() =>
+      this.withSession(() => this.client.discoverRaw(requestType, entries, propertyList(properties))),
+    )
     const rowClass = this.rowClassFor(requestType, this.client.schemaOf(xml))
     return this.client
       .readRows(xml, rowClass)
@@ -464,11 +497,14 @@ class XMLAApi {
      */
     const axisFormat = format === 'Multidimensional' ? { AxisFormat: 'TupleFormat' } : {}
     const xml = await this.execute(
-      mdx,
+      withoutEnd(mdx),
       { ...axisFormat, ...stringValues(options.properties), Format: format, Catalog: catalog || this.catalog },
       options.signal,
     )
-    return toLegacyEnvelope(xml)
+    const answer = toLegacyEnvelope(xml)
+    const refusal = messagesOf(answer)
+    if (refusal) throw new Error(refusal)
+    return answer
   }
 
   public getDrillthroughMDX(mdx: string, options: RequestOptions = {}): Promise<any> {
@@ -488,6 +524,17 @@ class XMLAApi {
  */
 function cubeRef(name: string): string {
   return name.startsWith('[') ? name : `[${name.replace(/]/g, ']]')}]`
+}
+
+/**
+ * The errors of an answer that is no fault. Analysis Services reports some -
+ * a circular reference, a cube script that fails - in the <Messages> of an
+ * otherwise empty root, which reads as a statement answered with nothing.
+ */
+function messagesOf(answer: any): string | null {
+  const errors = answer?.Body?.ExecuteResponse?.return?.root?.Messages?.Error
+  const texts = (Array.isArray(errors) ? errors : errors ? [errors] : []).map(error => error?.__attrs?.Description).filter(Boolean)
+  return texts.length ? texts.join('\n') : null
 }
 
 /** Execute properties as the property list carries them: text. */

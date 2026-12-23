@@ -100,6 +100,19 @@ describe('memberView', () => {
     expect(memberView(entries, 1, 0, analyzeAxis(entries), new Set(['[A]']), styles)!.indent).toBe(1)
   })
 
+  it('offers collapse in a ragged hierarchy, where the children name a hidden parent', () => {
+    const israel = m('[Israel]', 1, 1, '[All]')
+    const haifa = m('[Haifa]', 3, 0, '[Israel].[Israel]')
+    const entries: AxisEntry[] = [[israel, x], [israel, y], [haifa, x], [b, x]]
+    expect(memberView(entries, 0, 0, analyzeAxis(entries), new Set(['[Israel]']), styles)!.toggle).toBe('collapse')
+    expect(memberView([[israel, x], [b, x]], 0, 0, analyzeAxis([[israel, x], [b, x]]), new Set(['[Israel]']), styles)!.toggle).toBe('expand')
+  })
+
+  it('offers neither where the statement is fixed', () => {
+    const entries: AxisEntry[] = [[a], [b]]
+    expect(memberView(entries, 0, 0, analyzeAxis(entries), null, styles)!.toggle).toBeNull()
+  })
+
   it('offers nothing when children are shown but the member is not expanded (drilldown)', () => {
     const entries: AxisEntry[] = [[a], [a1], [b]]
     expect(memberView(entries, 0, 0, analyzeAxis(entries), new Set(), styles)!.toggle).toBeNull()

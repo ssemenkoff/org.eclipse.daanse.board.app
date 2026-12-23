@@ -15,7 +15,7 @@ Contributors:
 import { computed, shallowReactive, watch } from "vue";
 import { usePivotActions, usePivotBus } from "../context";
 import { type AxisLayout, sizeAt } from "../logic/axis";
-import { type CellDefaults, cellStyle, cellText, isCellEditable } from "../logic/cell";
+import { type CellDefaults, cellStyle, cellError, cellText, isCellEditable } from "../logic/cell";
 import type { FormatEvaluator } from "../logic/conditionalFormat";
 import { directionOf, findNextEditableCell } from "../logic/navigation";
 import type { PivotCell } from "../logic/types";
@@ -30,7 +30,12 @@ const props = defineProps<{
   defaults: CellDefaults;
   format: FormatEvaluator;
   isEditMode: boolean;
+  /** How many rows and columns at the start hold member properties, not values. */
+  propertyRows?: number;
+  propertyColumns?: number;
 }>();
+
+const noFormat: FormatEvaluator = () => null;
 
 const emit = defineEmits<{
   (e: "cell-edit", payload: { cell: PivotCell & { i: number; j: number }; value: any }): void;
@@ -52,6 +57,7 @@ interface VisibleCell {
   j: number;
   cell: PivotCell;
   text: string;
+  title?: string;
   editable: boolean;
   lastColumn: boolean;
   lastRow: boolean;
@@ -60,7 +66,7 @@ interface VisibleCell {
 
 const visibleCells = computed(() => {
   const result: VisibleCell[] = [];
-  const { cells, rowAxis, colAxis, defaults, format } = props;
+  const { cells, rowAxis, colAxis, defaults, format, propertyRows = 0, propertyColumns = 0 } = props;
   for (let j = props.rowRange.first; j <= props.rowRange.last; j++) {
     const row = cells[j];
     if (!row) continue;
@@ -75,11 +81,13 @@ const visibleCells = computed(() => {
         j,
         cell,
         text: cellText(cell, numbers.number),
+        title: cellError(cell) ?? undefined,
         editable: isCellEditable(cell),
         lastColumn: i === colAxis.count - 1,
         lastRow: j === rowAxis.count - 1,
         style: {
-          ...cellStyle(cell, defaults, format),
+          // A member's property is no value of the table: a rule on the numbers is not about it.
+          ...cellStyle(cell, defaults, i < propertyColumns || j < propertyRows ? noFormat : format),
           left: `${colAxis.starts[i]}px`,
           top: `${top}px`,
           width: `${sizeAt(colAxis, i)}px`,
@@ -136,7 +144,7 @@ const onKeyDown = (event: KeyboardEvent, { i, j }: VisibleCell) => {
           @change="onCellEdit(visible)" @keyup.enter="onCellEdit(visible)"
           @keydown="onKeyDown($event, visible)" />
       </div>
-      <div v-else class="cell-content" @click="onCellClick(visible)">
+      <div v-else class="cell-content" :title="visible.title" @click="onCellClick(visible)">
         {{ visible.text }}
       </div>
     </div>

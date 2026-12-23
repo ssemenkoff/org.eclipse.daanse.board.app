@@ -27,7 +27,7 @@ const props = defineProps<{
   // width of each hierarchy position
   memberWidths: number[];
   width: number;
-  expanded: Set<string>;
+  expanded: Set<string> | null;
   levelStyles: Map<number, LevelStyle>;
 }>();
 

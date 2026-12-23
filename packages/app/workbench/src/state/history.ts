@@ -13,7 +13,8 @@
 /*
  * Every statement that was run, newest first: what it was, against which
  * cube, how long it took and how it ended. Kept across sessions; the same
- * text run again moves to the top instead of appearing twice.
+ * text run again in the same place moves to the top instead of appearing
+ * twice.
  */
 
 import { readStored, writeStored } from './storage'
@@ -25,12 +26,15 @@ export interface HistoryEntry {
   /** Epoch milliseconds the run started. */
   time: number
   connection?: string
+  /** The server's id; an older entry has only its name. */
+  connectionId?: string
   catalog?: string
   cube?: string
   durationMs?: number
   outcome: 'ok' | 'error' | 'aborted'
   /** Cells or rows the answer held. */
   size?: number
+  unit?: 'cells' | 'rows'
   error?: string
 }
 
@@ -40,7 +44,8 @@ export function loadHistory(): HistoryEntry[] {
 }
 
 export function recordHistory(history: HistoryEntry[], entry: HistoryEntry): HistoryEntry[] {
-  const next = [entry, ...history.filter(e => e.mdx.trim() !== entry.mdx.trim())].slice(0, HISTORY_LIMIT)
+  const same = (e: HistoryEntry) => e.mdx.trim() === entry.mdx.trim() && e.connection === entry.connection && e.catalog === entry.catalog
+  const next = [entry, ...history.filter(e => !same(e))].slice(0, HISTORY_LIMIT)
   writeStored('history', next)
   return next
 }

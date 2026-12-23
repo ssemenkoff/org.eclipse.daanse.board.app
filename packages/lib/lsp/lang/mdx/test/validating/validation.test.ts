@@ -28,6 +28,24 @@ async function validate(text: string) {
   return document
 }
 
+test('knows NonEmpty, with the measures it tests by', async () => {
+  const document = await validate('SELECT NonEmpty([Product].Members, {[Measures].[Sales]}) ON 0 FROM [Sales]')
+  expect(diagnostics(document).filter(d => /Unknown MDX function/.test(typeof d === 'string' ? d : (d as any).message))).toEqual([])
+})
+
+test('finds nothing wrong with what the servers run', async () => {
+  for (const text of [
+    'WITH MEMBER [Measures].[N] AS Year(Now()) + Month(CDate("2012-01-01")) + InStr("a", "b") + RGB(1, 2, 3) SELECT {[Measures].[N]} ON 0 FROM [Sales]',
+    'WITH MEMBER [Measures].[N] AS VBA!Left("abc", 2) SELECT {[Measures].[N]} ON 0 FROM [Sales]',
+    'SELECT {[Measures].[S]} ON 0, NON EMPTY [P].Members HAVING [Measures].[S] > 1 DIMENSION PROPERTIES MEMBER_TYPE ON 1 FROM [Sales]',
+    'SELECT [CUBE_NAME] FROM $SYSTEM.MDSCHEMA_CUBES WHERE [CUBE_NAME] = \'S\' ORDER BY [CUBE_NAME] DESC',
+    'DRILLTHROUGH SELECT {[Measures].[S]} ON 0 FROM [Sales] RETURN NAME([$P].[P]), KEY([$P].[P]), [F].[S]',
+  ]) {
+    const document = await validate(text)
+    expect([...diagnosticsOfSeverity(document, ERROR), ...diagnosticsOfSeverity(document, WARNING)], text).toEqual([])
+  }
+})
+
 describe('DMV queries over $SYSTEM', () => {
   test('list columns without ON and need no cube', async () => {
     const document = await validate(

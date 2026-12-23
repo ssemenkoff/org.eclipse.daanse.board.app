@@ -117,7 +117,7 @@ function ordinalOf(target: AstTreeNode, text: string, index: number): { name: st
     return { name, ordinal: Math.max(0, AXIS_NAMES.indexOf(name)) }
   }
   const written = span(target, text).text
-  const number = Number(/\d+/.exec(written)?.[0] ?? index)
+  const number = Number(/\d+/.exec(written.replace(/\/\*[\s\S]*?\*\/|(?:--|\/\/)[^\n]*/g, ' '))?.[0] ?? index)
   return { name: written, ordinal: number }
 }
 
@@ -236,15 +236,24 @@ export function addItem(model: SetModel, fragment: string, before?: number): Tex
   return [{ from: last.to, to: last.to, insert: `, ${fragment}` }]
 }
 
+/* A lone name may be a member, which CrossJoin does not take; in braces it is a set either way. */
+const asSet = (text: string) => (/^(?:&?\[(?:[^\]]|\]\])*\]\.?)+$/.test(text.trim()) ? `{${text}}` : text)
+
 /** The axis crossed with another set: CrossJoin(axis, fragment). */
 export function crossJoin(model: SetModel, fragment: string): TextEdit[] {
-  const inside = model.expression.text.trim() === '{}' ? fragment : `CrossJoin(${model.expression.text}, ${fragment})`
+  const inside = model.expression.text.trim() === '{}' ? fragment : `CrossJoin(${asSet(model.expression.text)}, ${asSet(fragment)})`
   return [{ from: model.expression.from, to: model.expression.to, insert: inside }]
 }
 
+/* What may stand between two words of a statement: space and comments. */
+const GAP = String.raw`(?:\s|(?:--|//)[^\n]*(?:\n|$)|/\*(?:[^*]|\*(?!/))*\*/)`
+const NON_EMPTY = new RegExp(`^NON${GAP}+EMPTY\\s*`, 'i')
+const WHERE_BEFORE = new RegExp(`\\s*\\bWHERE${GAP}*$`, 'i')
+const WITH_BEFORE = new RegExp(`\\bWITH${GAP}*$`, 'i')
+
 export function toggleNonEmpty(axis: AxisModel, text: string): TextEdit[] {
   if (axis.nonEmpty) {
-    const match = /^NON\s+EMPTY\s*/i.exec(text.slice(axis.clause.from))
+    const match = NON_EMPTY.exec(text.slice(axis.clause.from))
     return match ? [{ from: axis.clause.from, to: axis.clause.from + match[0].length, insert: '' }] : []
   }
   return [{ from: axis.clause.from, to: axis.clause.from, insert: 'NON EMPTY ' }]
@@ -265,24 +274,53 @@ export function addAxis(select: SelectModel, fragment = '{}'): TextEdit[] {
   return [{ from: last.clause.to, to: last.clause.to, insert: `,\n  ${fragment} ON ${name}` }]
 }
 
+/* An axis by its number, a number where one was written. */
+const axisNamed = (ordinal: number, like: string) => (/^\s*\d+\s*$/.test(like) ? String(ordinal) : (PORTABLE_AXIS_NAMES[ordinal] ?? `AXIS(${ordinal})`))
+
 export function removeAxis(select: SelectModel, index: number): TextEdit[] {
   const axes = select.axes
   const axis = axes[index]
   if (!axis) return []
   if (axes.length === 1) return [{ from: axis.clause.from, to: axis.clause.to, insert: '' }]
-  if (index < axes.length - 1) return [{ from: axis.clause.from, to: axes[index + 1].clause.from, insert: '' }]
-  return [{ from: axes[index - 1].clause.to, to: axis.clause.to, insert: '' }]
+  /* No axis may be missing below another: those after it move up into its place. */
+  const moved = axes
+    .filter(other => other.ordinal > axis.ordinal)
+    .map(other => ({ from: other.target.from, to: other.target.to, insert: axisNamed(other.ordinal - 1, other.target.text) }))
+  const cut =
+    index < axes.length - 1
+      ? { from: axis.clause.from, to: axes[index + 1].clause.from, insert: '' }
+      : { from: axes[index - 1].clause.to, to: axis.clause.to, insert: '' }
+  return [cut, ...moved].sort((a, b) => a.from - b.from)
 }
 
-/** Puts a member into the slicer: a WHERE where there is none, a tuple where there is one. */
-export function addToSlicer(select: SelectModel, fragment: string): TextEdit[] {
+/**
+ * Puts a member into the slicer: a WHERE where there is none, a tuple where
+ * there is one. A tuple holds one member of a hierarchy, so a second one of
+ * the same - `sameHierarchy` says, only the cube knows - makes a set of the two.
+ */
+export function addToSlicer(
+  select: SelectModel,
+  fragment: string,
+  sameHierarchy: (a: string, b: string) => boolean = () => false,
+): TextEdit[] {
   const slicer = select.slicer
   if (!slicer) {
     const at = select.from.to
     return [{ from: at, to: at, insert: `\nWHERE (${fragment})` }]
   }
-  if (slicer.shape === 'tuple') return addItem(slicer, fragment)
-  return [{ from: slicer.expression.from, to: slicer.expression.to, insert: `(${slicer.expression.text}, ${fragment})` }]
+  const { from, to, text } = slicer.expression
+  const beside = slicer.items.findIndex(item => sameHierarchy(item.text, fragment))
+  if (slicer.shape === 'tuple') {
+    if (beside < 0) return addItem(slicer, fragment)
+    const set = `{${slicer.items[beside].text}, ${fragment}}`
+    const others = slicer.items.filter((_, index) => index !== beside).map(item => item.text)
+    // Not a set inside the tuple: Mondrian takes only members there.
+    return [{ from, to, insert: others.length ? `CrossJoin(${set}, {(${others.join(', ')})})` : set }]
+  }
+  if (slicer.shape === 'set') return beside < 0 ? crossJoin(slicer, fragment) : addItem(slicer, fragment)
+  if (beside >= 0) return addItem(slicer, fragment)
+  const single = asSet(text) !== text
+  return [{ from, to, insert: single ? `(${text}, ${fragment})` : `CrossJoin(${text}, ${asSet(fragment)})` }]
 }
 
 export function removeFromSlicer(select: SelectModel, text: string, index: number): TextEdit[] {
@@ -290,7 +328,7 @@ export function removeFromSlicer(select: SelectModel, text: string, index: numbe
   if (!slicer) return []
   if (slicer.items.length <= 1) {
     const before = text.slice(0, slicer.expression.from)
-    const keyword = /\s*\bWHERE\s*$/i.exec(before)
+    const keyword = WHERE_BEFORE.exec(before)
     const from = keyword ? slicer.expression.from - keyword[0].length : slicer.expression.from
     return [{ from, to: slicer.expression.to, insert: '' }]
   }
@@ -326,7 +364,7 @@ export function removeWith(select: SelectModel, index: number, text: string): Te
   const entry = select.with[index]
   if (!entry) return []
   if (select.with.length === 1) {
-    const keyword = /\bWITH\s*$/i.exec(text.slice(select.span.from, entry.span.from))
+    const keyword = WITH_BEFORE.exec(text.slice(select.span.from, entry.span.from))
     const from = keyword ? select.span.from + keyword.index : entry.span.from
     const after = /^\s*/.exec(text.slice(entry.span.to))?.[0].length ?? 0
     return [{ from, to: entry.span.to + after, insert: '' }]

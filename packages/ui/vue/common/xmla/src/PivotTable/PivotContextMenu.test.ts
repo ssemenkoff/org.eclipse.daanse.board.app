@@ -63,6 +63,6 @@ describe('the pivot context menu', () => {
     expect(opened.closest('dialog')).not.toBeNull()
     /* The tokens of widget-tokens.css apply wherever it lands. */
     expect(opened.classList.contains('daanse-widget')).toBe(true)
-    expect(opened.querySelectorAll('[role="menuitem"]')).toHaveLength(2)
+    expect(opened.querySelectorAll('[role="menuitem"]')).toHaveLength(1)
   })
 })

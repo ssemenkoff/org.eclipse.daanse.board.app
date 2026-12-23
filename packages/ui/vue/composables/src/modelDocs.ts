@@ -132,8 +132,11 @@ export function registerModelDocs(ecore: string): string | undefined {
   } catch {
     return undefined
   }
-  const root = document.documentElement
-  if (!root || root.getElementsByTagName('parsererror').length) return undefined
+  const top = document.documentElement
+  if (!top || top.getElementsByTagName('parsererror').length) return undefined
+  // A model saved with others round it stands inside an <xmi:XMI>.
+  const root = top.tagName === 'xmi:XMI' ? Array.from(top.children).find((child) => child.tagName === 'ecore:EPackage') : top
+  if (!root) return undefined
 
   const nsURI = root.getAttribute('nsURI')
   if (!nsURI) return undefined

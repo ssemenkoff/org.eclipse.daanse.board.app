@@ -342,6 +342,17 @@ describe('the workbench and its servers', () => {
     expect(wb.notice.value).toMatchObject({ text: 'Notice.connectFailed', values: { error: 'Failed to fetch' } })
   })
 
+  it('opens a link again after a reload', async () => {
+    const link = shareLink({ origin: 'http://localhost', pathname: '/workbench' }, 'SELECT FROM [HR]', { url: answering, cube: 'HR' })
+    window.history.replaceState(null, '', '/workbench' + new URL(link).hash)
+    for (const _visit of ['first', 'reloaded']) {
+      const wb = createWorkbench(services(), log)
+      await flushPromises()
+      expect(wb.activeTab.value!.text).toBe('SELECT FROM [HR]')
+      expect(wb.connections.value.filter(c => c.url === answering)).toHaveLength(1)
+    }
+  })
+
   it('names a linked server by host and path', () => {
     expect(linkedServerName('https://demo.emondrian.com/xmla')).toBe('demo.emondrian.com/xmla')
     expect(linkedServerName('https://h.test/')).toBe('h.test')

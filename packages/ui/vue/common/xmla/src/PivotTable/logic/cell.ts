@@ -11,16 +11,12 @@
  *   Smart City Jena
  **********************************************************************/
 
+import { CELL_ERROR, cellColorOf, cellErrorOf } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import type { FormatEvaluator } from './conditionalFormat'
 import type { PivotCell, PivotData } from './types'
 
-// FORE_COLOR / BACK_COLOR cell properties as #rrggbb
-export const cellColor = (value: unknown): string | undefined => {
-  if (value === undefined || value === null) return undefined
-  const parsed = parseInt(String(value))
-  if (Number.isNaN(parsed)) return undefined
-  return `#${parsed.toString(16).padStart(6, '0')}`
-}
+/** A colour property as CSS; the servers count it as MDX does, red lowest. */
+export const cellColor = cellColorOf
 
 // FONT_FLAGS is a bit mask: 1 bold, 2 italic, 4 underline, 8 strikeout
 export const fontFlagStyles = (flags: number) => {
@@ -42,8 +38,8 @@ export interface CellDefaults {
 
 // Inline style of a cell; geometry is added by the caller
 export const cellStyle = (cell: PivotCell, defaults: CellDefaults, format: FormatEvaluator) => {
-  let color = cellColor(cell.FORE_COLOR) ?? defaults.textColor
-  let background = cellColor(cell.BACK_COLOR) ?? defaults.backgroundColor
+  let color = cellColor(cell.FORE_COLOR ?? cell.ForeColor) ?? defaults.textColor
+  let background = cellColor(cell.BACK_COLOR ?? cell.BackColor) ?? defaults.backgroundColor
   let fontWeight: number | undefined
 
   const conditional = format(cell.Value ?? cell.FmtValue)
@@ -53,12 +49,13 @@ export const cellStyle = (cell: PivotCell, defaults: CellDefaults, format: Forma
     if (conditional.fontWeight) fontWeight = conditional.fontWeight
   }
 
+  const fontSize = cell.FONT_SIZE ?? cell.FontSize
   const style: Record<string, string | number> = {
     'text-align': isNumericValue(cell.Value) ? 'right' : defaults.textAlign,
     color,
     'background-color': background,
-    ...fontFlagStyles(parseInt(String(cell.FONT_FLAGS))),
-    'font-size': cell.FONT_SIZE ? `${parseInt(String(cell.FONT_SIZE))}px` : `${defaults.fontSize}px`,
+    ...fontFlagStyles(parseInt(String(cell.FONT_FLAGS ?? cell.FontFlags))),
+    'font-size': fontSize ? `${parseInt(String(fontSize))}px` : `${defaults.fontSize}px`,
   }
   if (fontWeight !== undefined) style['font-weight'] = fontWeight
   return style
@@ -67,18 +64,40 @@ export const cellStyle = (cell: PivotCell, defaults: CellDefaults, format: Forma
 const isNumericValue = (value: unknown) =>
   value !== undefined && value !== null && value !== '' && !Number.isNaN(Number(value))
 
+/*
+ * Whether the server only wrote the number out rather than formatted it: the
+ * same digits as the value, under no format of the cube's. `641.70` for 641.7
+ * or `1997` under the format "0" is how the cube wants it read.
+ */
+const isUnformatted = (cell: PivotCell) => {
+  const text = String(cell.FmtValue).trim()
+  if (text === '' || Number.isNaN(Number(text))) return false
+  // A text that looks like a number: the year 2012, an article number.
+  if (cell.__attrs?.ValueType === 'string') return false
+  // The answer says nothing of a format: the text may be one's work - 1997 under "0" - and is left alone.
+  if (cell.Value !== undefined && cell.FormatString === undefined) return false
+  const format = typeof cell.FormatString === 'string' ? cell.FormatString.trim() : ''
+  if (format && !/^(standard|general( number)?)$/i.test(format)) return false
+  return cell.Value === undefined || String(Number(text)) === text
+}
+
 // Formatted text of a cell: FmtValue when the server sent one, numbers as the
 // caller formats them. No default: only the caller knows the language on
 // screen (useFormat().number), and a fixed one is wrong for everybody else.
 export const cellText = (cell: PivotCell, formatNumber: (value: number) => string): string => {
+  if (cellError(cell)) return CELL_ERROR
+  if (typeof cell.FmtValue === 'string' && !isUnformatted(cell)) return cell.FmtValue
   let value = typeof cell.FmtValue === 'string' ? cell.FmtValue : cell.Value
-  if (value === undefined || value === null) return ''
+  if (value === undefined || value === null || typeof value === 'object') return ''
   if (typeof value === 'string') {
     if (value.trim() === '' || Number.isNaN(Number(value))) return value
     value = Number(value)
   }
   return typeof value === 'number' ? formatNumber(value) : String(value)
 }
+
+/** The server's reason, for a cell it could not calculate. */
+export const cellError = (cell: PivotCell): string | null => cellErrorOf(cell.Value) ?? cellErrorOf(cell.FmtValue)
 
 // Write-back: UPDATEABLE is CELL_UPDATE_ENABLED (1) or CELL_UPDATE_ENABLED_WITH_UPDATE (2)
 export const isCellEditable = (cell: PivotCell | undefined) => {

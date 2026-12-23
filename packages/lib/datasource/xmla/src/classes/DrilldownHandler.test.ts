@@ -113,3 +113,15 @@ describe('DrilldownHandler drilling down and up', () => {
     expect(drilled).not.toContain('{[Store].[(All)].members}')
   })
 })
+
+describe('DrilldownHandler and the configuration it starts from', () => {
+  it('leaves it as it was, whatever is opened on the board', () => {
+    const saved = { rowsExpandedMembers: [allDays] }
+    const handler = new DrilldownHandler(null, saved)
+    handler.expandOnRows({ ...allDays, UName: '[Day of Week].[Monday]', LNum: '1' })
+    expect(handler.rowsExpandedMembers).toHaveLength(2)
+    expect(saved.rowsExpandedMembers).toEqual([allDays])
+    handler.getDrilldownState().rowsExpandedMembers.pop()
+    expect(handler.rowsExpandedMembers).toHaveLength(2)
+  })
+})

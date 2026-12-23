@@ -65,6 +65,14 @@ describe('inside a word', () => {
   })
 })
 
+describe('after a dot', () => {
+  test('no keyword is offered, only what a name can be asked', async () => {
+    const items = await completeAt('SELECT {[Product].[Drink].|} ON 0 FROM [Sales]')
+    expect(labels(items)).toContain('Children')
+    expect(labels(items).filter(label => /^(PROPERTIES|LEAVES|DIMENSION|CUBE)$/.test(label))).toEqual([])
+  })
+})
+
 describe('expression position', () => {
   test('offers functions by their canonical spelling', async () => {
     const items = await completeAt('SELECT Su|')
@@ -155,5 +163,27 @@ describe('after a dot, the spelling', () => {
   test('one that needs an argument keeps its parentheses', async () => {
     const items = await completeAt('SELECT {[Gender].[Gender].Prop|')
     expect(insertOf(items, 'Properties')).toBe('Properties($0)')
+  })
+})
+
+describe('inside a comment', () => {
+  test.each(['SELECT {} ON 0 -- the mea|', 'SELECT {} ON 0 // the mea|', '/* the mea|\n*/ SELECT', '/* one\n the mea| */'])('nothing is offered: %s', async text => {
+    expect(await completeAt(text)).toEqual([])
+  })
+
+  test('after one, and after its marks in a name or a string, everything is', async () => {
+    expect((await completeAt('-- what is sold\nSELECT {} ON 0 FROM [Sales] WH|')).length).toBeGreaterThan(0)
+    expect((await completeAt('SELECT {[A -- B].Mem|')).length).toBeGreaterThan(0)
+  })
+})
+
+describe('after a finished name or string on the same line', () => {
+  test.each(['[Measures].[a//b]', "[Measures].[Prix d'été]", '[Measures].[a--b]'])('its marks open nothing: %s', async name => {
+    expect(labels(await completeAt(`SELECT {${name}} ON 0, topc|`))).toContain('TopCount')
+    expect(labels(await completeAt(`SELECT {${name}.|`)).filter(label => /^(PROPERTIES|CUBE)$/.test(label))).toEqual([])
+  })
+
+  test('inside an open string no function is offered', async () => {
+    expect(labels(await completeAt("SELECT {StrToSet('topc|"))).not.toContain('TopCount')
   })
 })

@@ -177,6 +177,19 @@ describe('XMLA Datasource Preview.vue', () => {
     expect(store.getData).not.toHaveBeenCalled();
   });
 
+  it('says why a member did not open, and hands on what is open now', async () => {
+    const wrapper = mountPreview();
+    await vi.waitFor(() => expect(wrapper.findComponent({ name: 'PivotTable' }).exists()).toBe(true));
+    const drilldownState = { rowsExpandedMembers: [{ UName: '[Store].[Israel]' }] };
+    store.expand.mockReturnValueOnce(drilldownState as any);
+    store.getData.mockResolvedValueOnce({ rows: [], tableState, refused: 'Unknown member' } as any);
+    wrapper.findComponent({ name: 'PivotTable' }).vm.$emit('onExpand', { value: {}, area: 'rows' });
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true));
+    expect(wrapper.find('[role="alert"]').text()).toContain('Unknown member');
+    // The source saved with it would ask for the refused member again.
+    expect((wrapper.emitted('updateConfig')!.at(-1) as any)[0].drilldownState).not.toEqual(drilldownState);
+  });
+
   it("says why the server did not run a query, until one runs", async () => {
     const wrapper = await openTheEditor();
     store.getData.mockRejectedValueOnce(new Error('MDX cube NOWHERE not found'));

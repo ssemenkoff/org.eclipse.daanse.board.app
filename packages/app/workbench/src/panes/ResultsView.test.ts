@@ -112,7 +112,7 @@ describe('the results view', () => {
     await flushPromises()
     expect(view.findAll('.axis-zone')[0].text()).toContain('PAGES · 10')
     await show(view, 'Grid')
-    const header = view.find('.grid thead').text()
+    const header = view.find('.cell-grid thead').text()
     expect(header).toContain('1997')
     expect(header).not.toContain('Unit Sales')
   })
@@ -173,7 +173,7 @@ describe('the results view', () => {
     first.unmount()
     const again = mountView(workbench)
     await flushPromises()
-    expect(again.find('.grid').exists()).toBe(true)
+    expect(again.find('.cell-grid').exists()).toBe(true)
   })
 
   it('hands the chart the slice on screen, not the statement to run again', async () => {
@@ -295,6 +295,17 @@ describe('the results view', () => {
     expect(view.find('.results__details').text()).not.toContain('another.example')
     expect(asked.length).toBeGreaterThan(0)
     expect(asked.some(request => request.includes('Warehouse'))).toBe(false)
+  })
+
+  it('shows the one cell of a statement without axes', async () => {
+    const one = parseCellset({
+      Body: { ExecuteResponse: { return: { root: { Axes: {}, CellData: { Cell: [{ __attrs: { CellOrdinal: '0' }, Value: 131558, FmtValue: '131,558' }] } } } } },
+    }) as Cellset
+    const workbench = fakeWorkbench()
+    workbench.resultView.value = 'grid'
+    const view = mountView(workbench, { ...result(), statement: 'SELECT FROM [Sales]', cellset: one })
+    await flushPromises()
+    expect(view.find('.cell-grid tbody').text()).toBe('131,558')
   })
 
   it('names a measure the WHERE clause did not reach, from the measure groups of the cube', async () => {

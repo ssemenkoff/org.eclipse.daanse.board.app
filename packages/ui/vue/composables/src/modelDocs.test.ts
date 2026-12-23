@@ -101,6 +101,12 @@ describe('modelDocs', () => {
     expect(doc.features.find((f) => f.name === 'pollingInterval')?.type).toBe('number')
   })
 
+  it('reads a model that stands inside an <xmi:XMI>', () => {
+    const nsURI = registerModelDocs(model('packages/ui/vue/widget/table/pivot/model/model.ecore'))!
+    const colour = describeClass(nsURI, 'ConditionalFormat')!.features.find((f) => f.name === 'backgroundColor')
+    expect(colour!.defaultValue).toBe('#ffcccc')
+  })
+
   it('reads the default a field stands for while nothing is set', () => {
     const nsURI = registerModelDocs(model('packages/ui/vue/widget/chart/model/model.ecore'))!
     const chart = describeClass(nsURI, 'ChartSettings')!

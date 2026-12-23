@@ -12,7 +12,7 @@
  **********************************************************************/
 
 import { ref } from "vue";
-import { useMultipleSelection } from "./multipleSelection";
+import { useMultipleSelection, type Selection } from "./multipleSelection";
 import { MDSchemaHierarchy, MDSchemaLevel } from "../MetadataTree/TreeViewItems";
 
 function optionalArrayToArray(el: any): any[] {
@@ -49,21 +49,14 @@ function getTreeItem(e: any) {
 export async function useSearchResultTreeData(element: {
   item: MDSchemaHierarchy;
   filters: any;
-}, api: any) {
+}, api: any, catalog: any, selection: Selection) {
 
   const filteredTree = ref([] as any[]);
   const levels = ref([] as MDSchemaLevel[]);
   const searchValue = ref("");
   const expanded = ref([] as string[]);
 
-  const {
-    selectAll,
-    selectedItems,
-    deselectedItems,
-    setSelectAll,
-    changeSelection,
-    runCalculations,
-  } = useMultipleSelection(filteredTree, element.filters);
+  const { runCalculations } = useMultipleSelection(filteredTree, selection);
 
   try {
     const hierarchyLevelsResponce = await api.getHierarchyLevels(
@@ -79,7 +72,6 @@ export async function useSearchResultTreeData(element: {
       } as MDSchemaLevel,
       ...hierarchyLevelsResponce,
     ];
-    console.log(levels);
   } catch (e) {
     console.log(e);
   }
@@ -87,28 +79,29 @@ export async function useSearchResultTreeData(element: {
 
   const search = async () => {
     try {
-      console.log(searchBy.value);
       expanded.value = [];
-      console.log("expanded reset");
       filteredTree.value = [];
+      // A quote in what is looked for would end the text it stands in.
+      const text = searchValue.value.replace(/"/g, '""').replace(/'/g, "''");
       let mdx = `
-          WITH Set FilteredMembers As 'Head (Filter(AddCalculatedMembers(${element.item.HIERARCHY_UNIQUE_NAME}.Members), InStr(1, ${element.item.HIERARCHY_UNIQUE_NAME}.currentmember.member_caption, "${searchValue.value}")>0),10001)'
+          WITH Set FilteredMembers As 'Head (Filter(AddCalculatedMembers(${element.item.HIERARCHY_UNIQUE_NAME}.Members), InStr(1, ${element.item.HIERARCHY_UNIQUE_NAME}.currentmember.member_caption, "${text}")>0),10001)'
           Select
           Hierarchize(Generate(FilteredMembers, Ascendants(${element.item.HIERARCHY_UNIQUE_NAME}.currentmember))) DIMENSION PROPERTIES PARENT_UNIQUE_NAME, MEMBER_TYPE ON 0, {} ON 1 FROM [${element.item.CUBE_NAME}]
         `;
       if (searchBy.value !== "All Members") {
         mdx = `
-            WITH Set FilteredMembers As 'Head (Filter(AddCalculatedMembers(${searchBy.value}.Members), InStr(1, ${element.item.HIERARCHY_UNIQUE_NAME}.currentmember.member_caption, "${searchValue.value}")>0),10001)'
+            WITH Set FilteredMembers As 'Head (Filter(AddCalculatedMembers(${searchBy.value}.Members), InStr(1, ${element.item.HIERARCHY_UNIQUE_NAME}.currentmember.member_caption, "${text}")>0),10001)'
             Select
             Hierarchize(Generate(FilteredMembers, Ascendants(${element.item.HIERARCHY_UNIQUE_NAME}.currentmember))) DIMENSION PROPERTIES PARENT_UNIQUE_NAME, MEMBER_TYPE ON 0, {} ON 1 FROM [${element.item.CUBE_NAME}]
           `;
       }
-      const childMembersResponce = await api.getMDX(mdx);
+      const childMembersResponce = await api.getMDX(mdx, catalog);
       const childMembers = optionalArrayToArray(
         childMembersResponce.Body.ExecuteResponse.return.root.Axes.Axis[0]
           .Tuples.Tuple
       ).map(({ Member }) => Member);
 
+      childMembers.forEach((member) => selection.learn(member));
       const tree = childMembers.filter((member) => !member.PARENT_UNIQUE_NAME);
 
       tree.forEach((treeNode) => {
@@ -132,12 +125,13 @@ export async function useSearchResultTreeData(element: {
           const mdx = `
             SELECT {AddCalculatedMembers({${treeNode.UName}.Children})} DIMENSION PROPERTIES MEMBER_TYPE ON 0, {} ON 1 FROM [${element.item.CUBE_NAME}] CELL PROPERTIES CELL_ORDINAL
           `;
-          const childrenResponce = await api.getMDX(mdx);
+          const childrenResponce = await api.getMDX(mdx, catalog);
           const children = optionalArrayToArray(
             childrenResponce.Body.ExecuteResponse.return.root.Axes.Axis[0]
               .Tuples.Tuple
           ).map(getTreeItem);
 
+          children.forEach((child) => selection.learn(child, treeNode.UName));
           treeNode.children = [...children];
         } catch (e) {
           console.log(e);
@@ -166,7 +160,6 @@ export async function useSearchResultTreeData(element: {
 
       treeNode.loaded = true;
       expanded.value.push(treeNode.UName);
-      console.log("expanded set");
     } else {
       treeNode.loaded = false;
 
@@ -200,10 +193,5 @@ export async function useSearchResultTreeData(element: {
     expanded,
     search,
     triggerExpandedWithSearch,
-    searchSelectAll: selectAll,
-    searchSelectedItems: selectedItems,
-    searchDeselectedItems: deselectedItems,
-    searchSetSelectAll: setSelectAll,
-    searchChangeSelection: changeSelection,
   };
 }

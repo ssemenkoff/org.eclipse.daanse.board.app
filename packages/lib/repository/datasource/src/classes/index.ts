@@ -54,6 +54,29 @@ const datasources = new Map<string, IDataRetrieveable>()
 const DERIVED_SOURCE_TYPES = ['chart', 'datatable']
 
 /**
+ * Derived sources, each after those it reads: a composer may read another
+ * one, and the file lists them in the order they were made. A circle has no
+ * such order and keeps the one it came in.
+ */
+function sourcesFirst<T extends { uid?: unknown; config?: unknown }>(sources: T[]): T[] {
+  const byId = new Map(sources.map((source) => [source.uid, source]))
+  const ordered = new Set<T>()
+  const visiting = new Set<T>()
+  const visit = (source: T) => {
+    if (ordered.has(source) || visiting.has(source)) return
+    visiting.add(source)
+    const reads = (source.config as { connectedDatasources?: unknown } | undefined)?.connectedDatasources
+    for (const uid of Array.isArray(reads) ? reads : []) {
+      const read = byId.get(uid)
+      if (read) visit(read)
+    }
+    ordered.add(source)
+  }
+  sources.forEach(visit)
+  return [...ordered]
+}
+
+/**
  * The slice of the service registry a repository needs: resolving the
  * identifiers its type entries carry. Injected through the constructor -
  * the repository names its dependency instead of reaching for a global.
@@ -189,6 +212,15 @@ export class DatasourceRepository implements IDatasourceRepository {
     this.registerDatasource(uid, datasource.type, config)
   }
 
+  /* One that cannot be built yet - a composer nobody configured - keeps none of the others from being built. */
+  private bringToLife(datasource: Datasource): void {
+    try {
+      this.saveDatasource(datasource)
+    } catch (error) {
+      console.warn(`datasource ${datasource.uid} is not live yet:`, error)
+    }
+  }
+
   /**
    * Builds a live store for every source the workspace holds.
    *
@@ -198,11 +230,9 @@ export class DatasourceRepository implements IDatasourceRepository {
   rebuildLive(): void {
     const held = this.getDatasources()
     for (const source of held) {
-      if (!DERIVED_SOURCE_TYPES.includes(source.type as string)) this.saveDatasource(source)
+      if (!DERIVED_SOURCE_TYPES.includes(source.type as string)) this.bringToLife(source)
     }
-    for (const source of held) {
-      if (DERIVED_SOURCE_TYPES.includes(source.type as string)) this.saveDatasource(source)
-    }
+    for (const source of sourcesFirst(held.filter((each) => DERIVED_SOURCE_TYPES.includes(each.type as string)))) this.bringToLife(source)
   }
 
   setDatasources(stored: StoredDatasource[]): void {
@@ -226,15 +256,13 @@ export class DatasourceRepository implements IDatasourceRepository {
       const connection = connectionOf((entry.config ?? {})['connection'])
       if (connection) datasource.connection = connection
       held.push(datasource)
-      this.saveDatasource(datasource)
+      this.bringToLife(datasource)
     }
 
     for (const entry of stored) {
       if (!DERIVED_SOURCE_TYPES.includes(entry.type)) build(entry)
     }
-    for (const entry of stored) {
-      if (DERIVED_SOURCE_TYPES.includes(entry.type)) build(entry)
-    }
+    for (const entry of sourcesFirst(stored.filter((each) => DERIVED_SOURCE_TYPES.includes(each.type)))) build(entry)
   }
 
   getDatasource(datasourceId: string): IDataRetrieveable {
@@ -252,12 +280,21 @@ export class DatasourceRepository implements IDatasourceRepository {
 
   registerDatasourceType(name: string, identifiers: StoreIdentifiers): void {
     this.availableDatasources[name] = identifiers
-    for (const [datasourceId, waiting] of [...this.pending]) {
-      if (waiting.type !== name) continue
-      try {
-        this.registerDatasource(datasourceId, name, waiting.config)
-      } catch (error) {
-        console.warn(`datasource ${datasourceId} could not be built for type "${name}":`, error)
+    /*
+     * Round after round: a composer that waited for a source of this type
+     * can be built once that source is, and another composer after it.
+     */
+    const failed = new Set<string>()
+    for (let before = -1; before !== this.pending.size; ) {
+      before = this.pending.size
+      for (const [datasourceId, waiting] of [...this.pending]) {
+        if (failed.has(datasourceId) || !(waiting.type in this.availableDatasources)) continue
+        try {
+          this.registerDatasource(datasourceId, waiting.type, waiting.config)
+        } catch (error) {
+          failed.add(datasourceId)
+          console.warn(`datasource ${datasourceId} could not be built for type "${waiting.type}":`, error)
+        }
       }
     }
     this.notifyChange()
@@ -328,6 +365,16 @@ export class DatasourceRepository implements IDatasourceRepository {
       return
     }
 
+    /*
+     * A composer subscribes to its sources while it is built. One whose
+     * source still waits for its own type waits with it: built now, it
+     * failed, and the whole board with it.
+     */
+    if (this.waitsForSource(config)) {
+      this.pending.set(datasourceId, { type, config })
+      return
+    }
+
     this.pending.delete(datasourceId)
 
     const datasourceFactory = this.resolveIdentifier<(c: unknown) => IDataRetrieveable>(identifiers.Store)
@@ -335,6 +382,12 @@ export class DatasourceRepository implements IDatasourceRepository {
     datasources.set(datasourceId, datasource)
     this.datasourcesByType[datasourceId] = type
   }
+
+  private waitsForSource(config: any): boolean {
+    const sources = config?.connectedDatasources
+    return Array.isArray(sources) && sources.some((uid) => this.pending.has(uid))
+  }
+
   getDatasourceType(datasourceId: string) {
     return this.datasourcesByType[datasourceId]
   }

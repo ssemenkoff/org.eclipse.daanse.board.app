@@ -34,6 +34,27 @@ export interface MdxFunctionSignature {
 }
 
 const SIGNATURES: Record<string, MdxFunctionSignature> = {
+  // -- Beyond the reference: what eMondrian lists in MDSCHEMA_FUNCTIONS, Ascendants and the drill ones also in Analysis Services --
+  ASCENDANTS: { minArgs: 1, maxArgs: 1, category: 'set' },
+  PERCENTILE: { minArgs: 3, maxArgs: 3, category: 'statistics' },
+  STDDEV: { minArgs: 1, maxArgs: 2, category: 'statistics' },
+  STDDEVP: { minArgs: 1, maxArgs: 2, category: 'statistics' },
+  VARIANCE: { minArgs: 1, maxArgs: 2, category: 'statistics' },
+  VARIANCEP: { minArgs: 1, maxArgs: 2, category: 'statistics' },
+  FIRSTQ: { minArgs: 1, maxArgs: 2, category: 'statistics' },
+  THIRDQ: { minArgs: 1, maxArgs: 2, category: 'statistics' },
+  TOGGLEDRILLSTATE: { minArgs: 2, maxArgs: 3, category: 'set' },
+  DRILLDOWNLEVELTOP: { minArgs: 2, maxArgs: 4, category: 'set' },
+  DRILLDOWNLEVELBOTTOM: { minArgs: 2, maxArgs: 4, category: 'set' },
+  CACHEDEXISTS: { minArgs: 2, maxArgs: 3, category: 'set' },
+  CALCULATEDCHILD: { minArgs: 2, maxArgs: 2, category: 'navigation' },
+  CURRENTDATEMEMBER: { minArgs: 2, maxArgs: 3, category: 'time' },
+  CURRENTDATESTRING: { minArgs: 1, maxArgs: 1, category: 'string' },
+  LASTNONEMPTY: { minArgs: 2, maxArgs: 2, category: 'set' },
+  NATIVIZESET: { minArgs: 1, maxArgs: 1, category: 'set' },
+  PARAMETER: { minArgs: 3, maxArgs: 4, category: 'metadata' },
+  PARAMREF: { minArgs: 1, maxArgs: 1, category: 'metadata' },
+
   // -- Aggregation ---------------------------------------------------------
   // Aggregate delegates the method to the measure's metadata and runs with a
   // systematically downgraded solve order (MDX-specs.md, "Scope Isolation").
@@ -79,6 +100,7 @@ const SIGNATURES: Record<string, MdxFunctionSignature> = {
 
   // -- Set construction and manipulation -----------------------------------
   CROSSJOIN: { minArgs: 2, category: 'set' },
+  NONEMPTY: { minArgs: 1, maxArgs: 2, category: 'set' },
   NONEMPTYCROSSJOIN: { minArgs: 1, category: 'set' },
   UNION: { minArgs: 2, category: 'set' },
   INTERSECT: { minArgs: 2, maxArgs: 3, category: 'set' },
@@ -200,6 +222,24 @@ export function lookupFunction(name: string): MdxFunctionSignature | undefined {
   return SIGNATURES[name.toUpperCase()]
 }
 
+/*
+ * The functions MDX has from VBA, as Analysis Services and Mondrian list
+ * them in MDSCHEMA_FUNCTIONS. Known, so a statement using one is no
+ * mistake; their arguments are the server's to check.
+ */
+const VBA_FUNCTIONS = new Set(
+  `ASC ASCB ASCW ATN CBOOL CBYTE CDATE CDBL CHR CHRB CHRW CINT CLNG CSNG CSTR COS DATE DATEADD DATEDIFF DATEPART
+   DATESERIAL DATEVALUE DAY DDB EXP FIX FORMATCURRENCY FORMATDATETIME FORMATNUMBER FORMATPERCENT FV HEX HOUR IIF INSTR
+   INSTRREV IPMT IRR ISARRAY ISDATE ISERROR ISMISSING ISNULL ISNUMERIC ISOBJECT LCASE LEFT LEN LOG LTRIM MID MINUTE MIRR
+   MONTH MONTHNAME NOW NPER NPV OCT PARTITION PMT PPMT PV QBCOLOR RATE REPLACE RGB RIGHT RND RTRIM SECOND SGN SIN SLN
+   SPACE SQR STR STRCOMP STRING STRREVERSE SYD TAN TIME TIMER TIMESERIAL TIMEVALUE TRIM TYPENAME UCASE VAL WEEKDAY
+   WEEKDAYNAME YEAR ACOS ACOSH ASIN ASINH ATAN2 ATANH COSH DEGREES LOG10 PI POWER RADIANS SINH TANH`.split(/\s+/),
+)
+
+export function isVbaFunction(name: string): boolean {
+  return VBA_FUNCTIONS.has(name.toUpperCase())
+}
+
 export function functionNames(): string[] {
   return Object.keys(SIGNATURES)
 }
@@ -215,6 +255,25 @@ export function functionNames(): string[] {
  * `test/language/functions.test.ts`.
  */
 const DISPLAY_NAMES: Record<string, string> = {
+  ASCENDANTS: 'Ascendants',
+  PERCENTILE: 'Percentile',
+  STDDEV: 'StdDev',
+  STDDEVP: 'StdDevP',
+  VARIANCE: 'Variance',
+  VARIANCEP: 'VarianceP',
+  FIRSTQ: 'FirstQ',
+  THIRDQ: 'ThirdQ',
+  TOGGLEDRILLSTATE: 'ToggleDrillState',
+  DRILLDOWNLEVELTOP: 'DrilldownLevelTop',
+  DRILLDOWNLEVELBOTTOM: 'DrilldownLevelBottom',
+  CACHEDEXISTS: 'CachedExists',
+  CALCULATEDCHILD: 'CalculatedChild',
+  CURRENTDATEMEMBER: 'CurrentDateMember',
+  CURRENTDATESTRING: 'CurrentDateString',
+  LASTNONEMPTY: 'LastNonEmpty',
+  NATIVIZESET: 'NativizeSet',
+  PARAMETER: 'Parameter',
+  PARAMREF: 'ParamRef',
   AGGREGATE: 'Aggregate',
   SUM: 'Sum',
   COUNT: 'Count',
@@ -254,6 +313,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   SIBLINGS: 'Siblings',
 
   CROSSJOIN: 'Crossjoin',
+  NONEMPTY: 'NonEmpty',
   NONEMPTYCROSSJOIN: 'NonEmptyCrossjoin',
   UNION: 'Union',
   INTERSECT: 'Intersect',

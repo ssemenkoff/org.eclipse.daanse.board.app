@@ -16,7 +16,7 @@
  * ones loaded are asked from the server as completion reaches them.
  */
 
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { mdxMetadata, type MdxMetadataItem, type MdxMetadataSource } from 'org.eclipse.daanse.board.app.lib.lsp.lang.mdx'
 import { signatureOf } from 'org.eclipse.daanse.board.app.ui.vue.common.xmla'
 import { entriesOf } from './metadata'
@@ -31,9 +31,15 @@ function placeOf(row: any): { level?: string; parent?: string } {
   return { level: text(row?.LEVEL_UNIQUE_NAME), parent: text(row?.PARENT_UNIQUE_NAME) }
 }
 
+/* The one level of [Measures]: nobody writes it, and it stood above [Measures] in the list. */
+const isMeasuresLevel = (e: { kind: string; uniqueName: string }) => e.kind === 'level' && /^\[Measures\]\./i.test(e.uniqueName)
+
+/* A name of several parts nobody has loaded: a member below one that was never opened. */
+const mayBeMember = (name: string) => /\]\.&?\[/.test(name) && !/^\[Measures\]/i.test(name)
+
 export function useMetadataEditing(wb: Workbench) {
   const items = computed<MdxMetadataItem[]>(() =>
-    entriesOf(wb.metadata.value).map(e => ({ uniqueName: e.uniqueName, caption: e.caption, kind: e.kind, description: e.description, ...placeOf(e.row) })),
+    entriesOf(wb.metadata.value).filter(e => !isMeasuresLevel(e)).map(e => ({ uniqueName: e.uniqueName, caption: e.caption, kind: e.kind, description: e.description, ...placeOf(e.row) })),
   )
   const kinds = computed(() => new Map(items.value.map(item => [item.uniqueName.toLowerCase(), item.kind])))
   const cubes = computed<MdxMetadataItem[]>(() =>
@@ -57,12 +63,13 @@ export function useMetadataEditing(wb: Workbench) {
     cubes: () => cubes.value,
     functions: () => functions.value,
     version: () => wb.generation.value * 100000 + items.value.length,
+    onChange: listener => watch([items, cubes], () => listener(), { flush: 'post' }),
     async children(prefix: string) {
       const kind = kinds.value.get(prefix.toLowerCase())
       const restrictions =
         kind === 'level'
           ? { LEVEL_UNIQUE_NAME: prefix }
-          : kind === 'member'
+          : kind === 'member' || (!kind && mayBeMember(prefix))
             ? { MEMBER_UNIQUE_NAME: prefix, TREE_OP: CHILDREN }
             : kind === 'hierarchy'
               ? { HIERARCHY_UNIQUE_NAME: prefix, LEVEL_NUMBER: 0 }

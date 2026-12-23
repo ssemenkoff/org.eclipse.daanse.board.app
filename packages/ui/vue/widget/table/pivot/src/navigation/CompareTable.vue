@@ -27,6 +27,7 @@ export interface TableSizes {
  */
 import { computed, ref, watch } from 'vue'
 import {
+  cellColorOf,
   difference,
   isSignificant,
   numericValue,
@@ -124,8 +125,8 @@ const shown = computed<Shown[][]>(() =>
           faint: false,
           style: cell
             ? {
-                ...(cell.foreColor ? { color: cssColor(cell.foreColor) } : {}),
-                ...(cell.backColor ? { backgroundColor: cssColor(cell.backColor) } : {}),
+                ...(cell.foreColor ? { color: cellColorOf(cell.foreColor) } : {}),
+                ...(cell.backColor ? { backgroundColor: cellColorOf(cell.backColor) } : {}),
               }
             : undefined,
         }
@@ -152,10 +153,6 @@ const shown = computed<Shown[][]>(() =>
 )
 
 /* Read as CellsArea reads FORE_COLOR and BACK_COLOR, so a cell looks the same in both tables. */
-function cssColor(value: string): string {
-  const n = parseInt(value)
-  return Number.isNaN(n) ? value : `#${n.toString(16).padStart(6, '0')}`
-}
 </script>
 
 <template>

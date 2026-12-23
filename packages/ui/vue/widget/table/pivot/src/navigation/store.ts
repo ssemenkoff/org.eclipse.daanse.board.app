@@ -129,9 +129,11 @@ export function createNavigationStore(cellset: Ref<Cellset | null>, settings: Re
    * members are still there, else back to the first slice.
    */
   let lastKeys: { axis2: string | null; axis3: string | null } | null = null
+  /* The last answer there was: one that failed in between leaves no data, and the place is not lost with it. */
+  let previous: Cellset | null = null
   watch(
     cellset,
-    (next, previous) => {
+    next => {
       if (!next) return
       const keep = (slice: SliceRef | null): SliceRef | null => {
         if (!slice || !previous) return null
@@ -147,6 +149,7 @@ export function createNavigationStore(cellset: Ref<Cellset | null>, settings: Re
       state.compare.baseline = keep(state.compare.baseline)
       state.selection = state.selection.map(keep).filter((s): s is SliceRef => !!s)
       lastKeys = sliceKeys(next, state.slice)
+      previous = next
     },
     { immediate: true },
   )
@@ -182,6 +185,12 @@ export function createNavigationStore(cellset: Ref<Cellset | null>, settings: Re
 
   function clearSelection() {
     state.selection = []
+  }
+
+  /** The selection as a whole, each slice once. */
+  function setSelection(next: SliceRef[]) {
+    const byId = new Map(next.filter(exists).map(slice => [sliceId(slice), { ...slice }]))
+    state.selection = [...byId.values()]
   }
 
   /** A and B for compare: what was picked, else the first two selected, else the current slice and the next. */
@@ -232,6 +241,7 @@ export function createNavigationStore(cellset: Ref<Cellset | null>, settings: Re
     isSelected,
     toggleSelection,
     clearSelection,
+    setSelection,
     compareSelection,
     setCompare,
     swapCompare,

@@ -62,9 +62,10 @@ class VariableWrapper<T> extends VariableWrapperImpl {
   setTo(e: Variable) {
     this.reference = e
     e.subscribe(() => {
-      if (this.reference) {
-        super.value = this.reference.value as EObject
-      }
+      // Bound to another one since, or to none: this one has nothing to say here.
+      if (this.reference !== e) return
+      if (e.successor) this.setTo(e.successor)
+      else super.value = e.value as EObject
     })
     super.value = this.reference.value as EObject
     this.variable = this.reference.name

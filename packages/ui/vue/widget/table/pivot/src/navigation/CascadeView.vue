@@ -296,7 +296,7 @@ const axisName = (axis: Axis) => (axis === 3 ? t('Navigation.chapters') : t('Nav
             @mouseleave="emit('hover', currentAxis!, null)"
           >
             <span class="cascade__label">
-              {{ tile.whole ? `${tile.position.label} (gesamt)` : tile.position.label }}
+              {{ tile.whole ? t('Navigation.whole', { name: tile.position.label }) : tile.position.label }}
               <span v-if="tile.descends" :aria-label="t('Navigation.hasChildren')">▸</span>
             </span>
             <span class="cascade__value">{{ formatSliceValue(tileValues[i], locale) }}</span>

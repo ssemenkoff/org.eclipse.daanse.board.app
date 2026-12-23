@@ -23,7 +23,7 @@ import type { FunctionEntry } from 'org.eclipse.daanse.board.app.ui.vue.common.x
 import './assets/main.css'
 import { WORKBENCH } from './state/workbench'
 import { EDITORS, createEditors } from './state/editors'
-import { MIN_PANE, usePaneSizes } from './state/layout'
+import { resized, usePaneSizes } from './state/layout'
 import { useMetadataEditing } from './state/editing'
 import Topbar from './components/Topbar.vue'
 import Splitter from './components/Splitter.vue'
@@ -44,8 +44,6 @@ const { t } = useTranslation('workbench')
 const extensions = useMetadataEditing(wb)
 
 const sizes = usePaneSizes()
-const clamp = (value: number) => Math.max(MIN_PANE, value)
-
 const connecting = ref(false)
 const editingConnection = ref(false)
 const inspected = ref<{ title: string; kind: string; row: Record<string, unknown> } | null>(null)
@@ -87,7 +85,7 @@ watch(
           @rows="rows => (rowset = rows)"
         />
       </div>
-      <Splitter direction="vertical" :label="t('Layout.left')" @resize="d => (sizes.left = clamp(sizes.left + d))" />
+      <Splitter direction="vertical" :label="t('Layout.left')" @resize="d => (sizes.left = resized(sizes, 'left', d))" />
 
       <div class="workbench__center">
         <div class="workbench__editor">
@@ -108,14 +106,14 @@ watch(
           v-show="!firstRun"
           direction="horizontal"
           :label="t('Layout.bottom')"
-          @resize="d => (sizes.bottom = clamp(sizes.bottom - d))"
+          @resize="d => (sizes.bottom = resized(sizes, 'bottom', -d))"
         />
         <div v-show="!firstRun" class="workbench__bottom">
           <BottomPane :rowset="rowset" />
         </div>
       </div>
 
-      <Splitter direction="vertical" :label="t('Layout.right')" @resize="d => (sizes.right = clamp(sizes.right - d))" />
+      <Splitter direction="vertical" :label="t('Layout.right')" @resize="d => (sizes.right = resized(sizes, 'right', -d))" />
       <div class="workbench__right">
         <StructurePane
           v-model:inspector-height="sizes.inspector"

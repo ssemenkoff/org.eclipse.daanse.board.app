@@ -16,6 +16,7 @@ import { getMdxRequest, queryAxes, type NavigationItem } from '../utils/MdxReque
 import {
   answerTimeLevels,
   parseCellset,
+  withColumn,
   parseMdxRequest,
   parseRequestToTable,
   pivotSlice,
@@ -122,6 +123,14 @@ function withoutCells(mdxResponse: any) {
   if (root) delete root.CellData
 }
 
+type OpenedMembers = ReturnType<DrilldownHandler['getDrilldownState']>
+
+const sameState = (a: OpenedMembers, b: OpenedMembers) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Whether a member is open that was not: closing one asks for nothing the server had not answered. */
+const opensMore = (now: OpenedMembers, before: OpenedMembers) =>
+  (Object.keys(now) as (keyof OpenedMembers)[]).some(list => now[list].some(member => !before[list].some(held => held.UName === member.UName)))
+
 /* eMondrian's fault for a cell property it does not know: a null CellProperty. */
 const refusesUpdateable = (error: unknown) =>
   /cellProperty|UPDATEABLE/i.test(error instanceof Error ? error.message : String(error))
@@ -180,18 +189,15 @@ export class XmlaStore extends BaseDatasource implements QueryDescribing {
       throw new Error(`Connection ${this.connection} not found`)
     }
 
+    this.lastOpened = undefined
     this.drilldownHandler = new DrilldownHandler(
       connection,
       configuration.drilldownState,
     )
 
-    if (configuration.useMdx) {
-      this.useMdx = configuration.useMdx
-    }
-
-    if (configuration.mdx) {
-      this.mdx = configuration.mdx
-    }
+    // Configured again without it, the store goes back to the designer's query.
+    this.useMdx = configuration.useMdx ?? false
+    this.mdx = configuration.mdx ?? ''
     this.requestParams = requestParamsFrom(configuration.requestParams)
     /* What is saved next is the request this store works with, not the text. */
     ;(configuration as { requestParams?: XMLARequestParams }).requestParams = this.requestParams
@@ -298,7 +304,7 @@ export class XmlaStore extends BaseDatasource implements QueryDescribing {
   async getOriginalData() {}
 
   async getData(type: string, requestConfig: any = {}): Promise<any> {
-    let request
+    let request: string
     let response = null
 
     // Before the query, not after: an unknown type is not worth a round trip.
@@ -328,17 +334,48 @@ export class XmlaStore extends BaseDatasource implements QueryDescribing {
         signal: requestConfig.signal,
       })
 
-    let mdxResponse
-    try {
+    const ask = async () => {
       try {
-        mdxResponse = await send(request)
+        return await send(request)
       } catch (error) {
         // A server without writeback refuses UPDATEABLE; asked once, it is left out from then on.
         if (this.useMdx || !this.askUpdateable || !refusesUpdateable(error)) throw error
         this.askUpdateable = false
         request = await this.getMdxRequest(requestConfig)
-        mdxResponse = await send(request)
+        return await send(request)
       }
+    }
+
+    let mdxResponse
+    let refused: string | undefined
+    const opened = this.useMdx ? undefined : this.drilldownHandler?.getDrilldownState()
+    try {
+      try {
+        mdxResponse = await ask()
+      } catch (error) {
+        /*
+         * A member the server cannot open - it does not know a ragged one
+         * by the name it gave it - took the whole table with it, and with
+         * the table the only place to close the member again. What was open
+         * before is shown instead, and the answer says what was refused.
+         */
+        const before = this.lastOpened
+        if (!opened || !before || requestConfig.signal?.aborted || !opensMore(opened, before)) throw error
+        const handler = this.drilldownHandler!
+        // Another widget on this source may have gone back already.
+        const goesBack = sameState(handler.getDrilldownState(), opened)
+        if (goesBack) handler.restore(before)
+        request = await this.getMdxRequest(requestConfig)
+        try {
+          mdxResponse = await ask()
+        } catch {
+          // Not the member's fault then - the server is away - and what was opened stays asked for.
+          if (goesBack && sameState(handler.getDrilldownState(), before)) handler.restore(opened)
+          throw error
+        }
+        refused = error instanceof Error ? error.message : String(error)
+      }
+      if (opened && refused === undefined) this.lastOpened = opened
     } catch (error) {
       // What failed did not produce what is on screen; the statement before it did not either.
       // Given up on, it says nothing: the others on this source still show what they had.
@@ -374,6 +411,8 @@ export class XmlaStore extends BaseDatasource implements QueryDescribing {
         rowsDrilldownMembers: [...(handler?.rowsDrilldownMembers ?? [])],
         columnsExpandedMembers: [...(handler?.columnsExpandedMembers ?? [])],
         columnsDrilldownMembers: [...(handler?.columnsDrilldownMembers ?? [])],
+        // Written by hand, the statement stays as it is: there is nothing to expand it with.
+        fixed: this.useMdx,
       }
     } else if (type === 'DataTable') {
       response = this.parseToDataTable(mdxResponse)
@@ -384,11 +423,14 @@ export class XmlaStore extends BaseDatasource implements QueryDescribing {
        * lays the answer out itself, such as the cube. Wrapped, so that an
        * answer without cells is still an object and not the absence of one.
        */
-      response = { cellset: parseCellset(mdxResponse) }
+      const cellset = parseCellset(mdxResponse)
+      // Without an axis there is still one number: it gets a column to stand in.
+      response = { cellset: cellset && withColumn(cellset, 'Value') }
     } else {
       throw new Error('Invalid data type')
     }
 
+    if (refused !== undefined && response) response.refused = refused
     if (response && typeof response === 'object') (this.answered ??= new WeakMap()).set(response, details)
     return response
   }
@@ -448,6 +490,9 @@ export class XmlaStore extends BaseDatasource implements QueryDescribing {
     this.queryListeners?.forEach(listener => listener())
     return details
   }
+
+  /** What was drilled into and expanded when the server last answered. */
+  private lastOpened?: ReturnType<DrilldownHandler['getDrilldownState']>
 
   private forgetQuery() {
     if (!this.lastQuery) return

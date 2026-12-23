@@ -16,6 +16,7 @@ Contributors:
  * A cellset with pages - and maybe chapters - and the ways through them.
  * The mode is switched in the header; the place stays where it is.
  */
+import { computed } from 'vue'
 import type { AxisMetadata, Cellset } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import { MODES, type NavigationMode, type NavigationSettings, type NavigationStore } from './store'
 import CascadeView from './CascadeView.vue'
@@ -38,6 +39,9 @@ defineProps<{
 const settings = defineModel<NavigationSettings>('settings', { required: true })
 
 const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
+
+/* A field cleared in the settings holds '' - not a limit of none, which left the map empty. */
+const limit = computed(() => (Number(settings.value.matrixLimit) > 0 ? Number(settings.value.matrixLimit) : 200))
 
 </script>
 
@@ -73,7 +77,7 @@ const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
         v-else-if="store.mode.value === 'cascade'"
         :cellset="cellset"
         :store="store"
-        :limit="settings.matrixLimit ?? 200"
+        :limit="limit"
         @hover="(axis, key) => emit('hover', axis, key)"
       >
         <template #table><slot name="table" /></template>
@@ -84,7 +88,7 @@ const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
         @update:diverging="settings.divergingScale = $event"
         :cellset="cellset"
         :store="store"
-        :limit="settings.matrixLimit ?? 200"
+        :limit="limit"
         @hover="(axis, key) => emit('hover', axis, key)"
       >
         <template #table><slot name="table" /></template>
@@ -95,7 +99,7 @@ const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
         @update:diverging="settings.divergingScale = $event"
         :cellset="cellset"
         :store="store"
-        :limit="settings.matrixLimit ?? 200"
+        :limit="limit"
         @hover="(axis, key) => emit('hover', axis, key)"
       >
         <template #table="table"><slot name="table" v-bind="table" /></template>
@@ -120,7 +124,7 @@ const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
         :cellset="cellset"
         :store="store"
         :diverging="settings.divergingScale ?? true"
-        :limit="settings.matrixLimit ?? 200"
+        :limit="limit"
         @hover="(axis, key) => emit('hover', axis, key)"
       />
     </div>
@@ -134,6 +138,8 @@ const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
   gap: 0.5rem;
   height: 100%;
   min-height: 0;
+  /* In a tile too low for the controls and a table under them, all of it scrolls. */
+  overflow: auto;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   color: var(--color-fg);
@@ -149,6 +155,9 @@ const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
 
 .navigator__modes {
   display: inline-flex;
+  /* In a narrow tile the views stand in two lines rather than out of reach. */
+  flex-wrap: wrap;
+  max-width: 100%;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -191,7 +200,7 @@ const emit = defineEmits<{ hover: [axis: 2 | 3, key: string | null] }>()
 }
 
 .navigator__body {
-  flex: 1;
+  flex: 1 0 12rem;
   min-height: 0;
 }
 </style>

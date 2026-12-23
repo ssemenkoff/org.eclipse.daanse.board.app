@@ -62,8 +62,18 @@ interface Change {
   position: number
 }
 
+/** A change of something no notification tells of - a widget's settings, an attribute to the model. */
+export interface Outside {
+  undo(): void
+  redo(): void
+}
+
 /** What one thing a person did comes to. */
 interface Step {
+  /** What the model cannot report, as a pair of ways there and back. */
+  outside?: Outside
+  /** Whether that is taken back at the moment. */
+  undone?: boolean
   /** A translation key - the topbar shows it in the language on screen. */
   label: string
   changes: Change[]
@@ -101,11 +111,31 @@ export interface History {
    * translation key, such as 'layout:History.moved'.
    */
   begin(label: string): void
+  /** Adds to the open step what the model does not report. */
+  include(outside: Outside): void
+  /** Closes the step without keeping it: what it changed was put back. */
+  drop(): void
   /** Closes it. A step that recorded nothing is dropped. */
   end(): void
   /** Runs a change as one step of its own. */
   record<T>(label: string, change: () => T): T
   clear(): void
+}
+
+let unheard = 0
+
+/**
+ * Runs a change nobody made: a widget putting its stored settings into the
+ * model's own form, say. It is no step to take back - taken back, the widget
+ * would only make it again, and every step before it would be out of reach.
+ */
+export function unrecorded<T>(change: () => T): T {
+  unheard += 1
+  try {
+    return change()
+  } finally {
+    unheard -= 1
+  }
 }
 
 export function useHistory(root: MaybeRefOrGetter<EObject | undefined>): History {
@@ -122,7 +152,10 @@ export function useHistory(root: MaybeRefOrGetter<EObject | undefined>): History
   let flushing = false
 
   function push(step: Step) {
-    if (!step.changes.length) return
+    // A value that ended where it started is no change.
+    const changes = step.changes.filter((change) => change.eventType !== NotificationType.SET || change.oldValue !== change.newValue)
+    if (!changes.length && !step.outside) return
+    step = { ...step, changes }
     const next = [...undoable.value, step]
     undoable.value = next.length > DEPTH ? next.slice(next.length - DEPTH) : next
     /* A new change is a new future: what was undone cannot be redone. */
@@ -130,7 +163,7 @@ export function useHistory(root: MaybeRefOrGetter<EObject | undefined>): History
   }
 
   function remember(notification: Notification) {
-    if (!recording || notification.isTouch()) return
+    if (!recording || unheard || notification.isTouch()) return
     if (notification.getEventType() === NotificationType.REMOVING_ADAPTER) return
 
     const change: Change = {
@@ -273,15 +306,19 @@ export function useHistory(root: MaybeRefOrGetter<EObject | undefined>): History
   function apply(step: Step): Step {
     recording = false
     const back: Change[] = []
+    const { outside } = step
     try {
+      // First back and last forth: a settings object replaced within the step holds what it held then.
+      if (outside && !step.undone) outside.undo()
       for (let i = step.changes.length - 1; i >= 0; i -= 1) {
         const inverse = invert(step.changes[i])
         if (inverse) back.push(inverse)
       }
+      if (outside && step.undone) outside.redo()
     } finally {
       recording = true
     }
-    return { label: step.label, changes: back }
+    return { label: step.label, changes: back, ...(outside ? { outside, undone: !step.undone } : {}) }
   }
 
   function begin(label: string) {
@@ -305,6 +342,8 @@ export function useHistory(root: MaybeRefOrGetter<EObject | undefined>): History
     redoLabel: computed(() => redoable.value[redoable.value.length - 1]?.label),
 
     undo() {
+      /* In the middle of a gesture nothing is taken back: what the gesture compares with would move under it. */
+      if (gesture) return
       const step = undoable.value[undoable.value.length - 1]
       if (!step) return
       undoable.value = undoable.value.slice(0, -1)
@@ -312,6 +351,7 @@ export function useHistory(root: MaybeRefOrGetter<EObject | undefined>): History
     },
 
     redo() {
+      if (gesture) return
       const step = redoable.value[redoable.value.length - 1]
       if (!step) return
       redoable.value = redoable.value.slice(0, -1)
@@ -320,6 +360,15 @@ export function useHistory(root: MaybeRefOrGetter<EObject | undefined>): History
 
     begin,
     end,
+
+    include(outside) {
+      if (open) open.outside = outside
+    },
+
+    drop() {
+      gesture = false
+      open = undefined
+    },
 
     /* Free functions, not methods: a caller that pulls `record` out of the
       object still gets a working one. */

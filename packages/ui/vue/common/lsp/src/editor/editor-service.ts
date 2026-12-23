@@ -29,7 +29,7 @@ import {
   indentUnit,
 } from '@codemirror/language'
 import { lintGutter, lintKeymap } from '@codemirror/lint'
-import { languageServerSupport } from '@codemirror/lsp-client'
+import { formatDocument, languageServerSupport } from '@codemirror/lsp-client'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { EditorState, type Extension } from '@codemirror/state'
 import {
@@ -59,6 +59,20 @@ export interface EditorHandle {
   ): Promise<void>
   destroy(): void
 }
+
+/*
+ * Shift+Alt+F by the key pressed. On a Mac, Option turns F into a letter of
+ * its own (Ï), and CodeMirror's keymap leaves such keys alone - so the
+ * binding languageServerSupport brings never fired there.
+ */
+export const formatOnMac = EditorView.domEventHandlers({
+  keydown(event, view) {
+    if (event.code !== 'KeyF' || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return false
+    if (/^f$/i.test(event.key)) return false
+    event.preventDefault()
+    return formatDocument(view)
+  },
+})
 
 function extensionsFor(
   language: LanguageDescriptor,
@@ -112,9 +126,17 @@ function extensionsFor(
     ...extra,
 
     languageServerSupport(client, toFileUri(uri), language.id),
+    formatOnMac,
   ]
 }
 
+/**
+ * Builds the editor once its language server runs, or nothing if it is no
+ * longer `wanted` by then. The server knows a file by one view: one built for
+ * a component already gone held the file, and the editor that replaced it had
+ * no completion and no diagnostics. Asked here, before the view is built -
+ * destroyed right after would be too late, both wait for the same start.
+ */
 export async function createEditor(options: {
   parent: HTMLElement
   language: LanguageDescriptor
@@ -122,9 +144,11 @@ export async function createEditor(options: {
   text: string
   extensions?: Extension[]
   onUpdate?: (view: EditorView, docChanged: boolean) => void
-}): Promise<EditorHandle> {
+  wanted?: () => boolean
+}): Promise<EditorHandle | undefined> {
   const extra = options.extensions ?? []
   let client = await startLanguageClient(options.language)
+  if (options.wanted && !options.wanted()) return undefined
 
   const listener = EditorView.updateListener.of(update => {
     // Diagnostics arrive as a state-field change rather than a doc change,
@@ -133,6 +157,7 @@ export async function createEditor(options: {
     options.onUpdate?.(update.view, update.docChanged)
   })
 
+  let destroyed = false
   let view = new EditorView({
     parent: options.parent,
     state: EditorState.create({
@@ -150,6 +175,7 @@ export async function createEditor(options: {
     },
     async setDocument(language: LanguageDescriptor, uri: string, text: string) {
       client = await startLanguageClient(language)
+      if (destroyed) return
       const parent = view.dom.parentElement!
       view.destroy()
       view = new EditorView({
@@ -164,6 +190,7 @@ export async function createEditor(options: {
       })
     },
     destroy() {
+      destroyed = true
       view.destroy()
     },
   }

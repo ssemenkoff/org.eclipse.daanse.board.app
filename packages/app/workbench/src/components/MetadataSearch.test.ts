@@ -53,7 +53,7 @@ function mountSearch(execute = vi.fn(async (_statement: string) => answer(['', '
       { MEMBER_UNIQUE_NAME: '[Time].[1997]', MEMBER_CAPTION: '1997' },
     ],
   })
-  const workbench = { metadata, cube: shallowRef('Sales'), execute }
+  const workbench = { metadata, cube: shallowRef('Sales'), activeId: shallowRef('server'), execute }
   const view = mount(MetadataSearch, { global: { provide: { i18n, [WORKBENCH as symbol]: workbench } } })
   return Object.assign(view, { execute })
 }
@@ -106,6 +106,37 @@ describe('the cube search', () => {
     await search(view, 'Foo')
     await flushPromises()
     expect(view.find('.search__none').text()).toBe('workbench:Explorer.serverSearchFailed')
+  })
+
+  it('asks Analysis Services its own way once it refused the other, and keeps to it', async () => {
+    const execute = vi.fn(async (statement: string) => {
+      if (statement.includes('||')) throw new Error('The syntax for "|" is incorrect.')
+      return answer(['[Product].[Bikes]\tBikes', ''])
+    })
+    const view = mountSearch(execute)
+    await search(view, 'Bik')
+    await flushPromises()
+    expect(captions(view)).toEqual(['Bikes'])
+    expect(execute.mock.calls[1][0]).toContain('.Member_Caption')
+    await search(view, 'Bike')
+    await flushPromises()
+    expect(execute).toHaveBeenCalledTimes(3)
+    expect(captions(view)).toEqual(['Bikes'])
+  })
+
+  it('inserts on a double click without opening the entry, and opens it on a single one', async () => {
+    const view = mountSearch()
+    await search(view, 'unit')
+    const hit = view.find('.search__hit')
+    await hit.trigger('click')
+    await hit.trigger('click')
+    await hit.trigger('dblclick')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(view.emitted('insert')).toEqual([['[Measures].[Unit Sales]']])
+    expect(view.emitted('inspect')).toBeUndefined()
+    await hit.trigger('click')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(view.emitted('inspect')).toHaveLength(1)
   })
 
   it('drops an answer for a needle no longer searched', async () => {

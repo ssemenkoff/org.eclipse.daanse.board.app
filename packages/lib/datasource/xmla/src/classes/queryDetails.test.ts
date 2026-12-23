@@ -48,6 +48,14 @@ function store() {
 afterEach(() => vi.restoreAllMocks())
 
 describe('XmlaStore query details', () => {
+  it('goes back to the designer once it is configured without MDX of its own', async () => {
+    const { xmla, connection } = store()
+    vi.spyOn(xmla, 'getMdxRequest').mockResolvedValue('SELECT designed')
+    xmla.init({ uid: 'ds', name: 'ds', type: 'XMLA', connection: 'c', cube: 'Sales', useMdx: false, mdx: STATEMENT } as never)
+    await xmla.getData('Cellset')
+    expect(connection.fetch.mock.calls[0]![0].data.mdx).toBe('SELECT designed')
+  })
+
   it('has none before it ran anything', () => {
     expect(store().xmla.queryDetails()).toEqual([])
   })
@@ -154,5 +162,55 @@ describe('XmlaStore query details', () => {
     // Not through the store's own metadata, which now reads the other cube.
     expect(loadCube.mock.contexts.every(context => context !== xmla.metadata)).toBe(true)
     expect(connection.fetch.mock.calls.at(-1)![0].data.mdx).toMatch(/FROM \[Sales\]$/)
+  })
+})
+
+describe('a member the server cannot open', () => {
+  const haifa = { UName: '[Store].[Israel].[Israel].[Haifa]', LNum: '3', HIERARCHY_UNIQUE_NAME: '[Store]' }
+  const israel = { UName: '[Store].[Israel]', LNum: '1', HIERARCHY_UNIQUE_NAME: '[Store]' }
+  function designed() {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { xmla, connection } = store()
+    xmla.init({ uid: 'ds', name: 'ds', type: 'XMLA', connection: 'c', cube: 'Sales', useMdx: false } as never)
+    vi.spyOn(xmla, 'getMdxRequest').mockImplementation(async () => `SELECT ${opened(xmla)}`)
+    connection.fetch.mockImplementation(async ({ data }: { data: { mdx: string } }) => {
+      if (data.mdx.includes('[Haifa]')) throw new Error('not found in cube')
+      return toLegacyEnvelope(noWhereAnswer)
+    })
+    return { xmla, connection }
+  }
+  const opened = (xmla: XmlaStore) =>
+    (xmla as unknown as { drilldownHandler: { rowsExpandedMembers: { UName: string }[] } }).drilldownHandler.rowsExpandedMembers.map(e => e.UName).join()
+
+  it('is closed again: the table before it comes back, and says what was refused', async () => {
+    const { xmla } = designed()
+    xmla.expand({ value: israel as never, area: 'rows' })
+    expect(await xmla.getData('Cellset')).not.toHaveProperty('refused')
+    xmla.expand({ value: haifa as never, area: 'rows' })
+    expect(await xmla.getData('Cellset')).toMatchObject({ refused: 'not found in cube' })
+    expect(opened(xmla)).toBe(israel.UName)
+    expect(xmla.queryDetails()[0]!.statement).toBe(`SELECT ${israel.UName}`)
+    expect(await xmla.getData('Cellset')).not.toHaveProperty('refused')
+  })
+
+  it('is not blamed for a query that fails without it as well', async () => {
+    const { xmla, connection } = designed()
+    await xmla.getData('Cellset')
+    connection.fetch.mockRejectedValue(new Error('offline'))
+    await expect(xmla.getData('Cellset')).rejects.toThrow('offline')
+    xmla.expand({ value: israel as never, area: 'rows' })
+    await expect(xmla.getData('Cellset')).rejects.toThrow('offline')
+    // It is asked for again once the server is back.
+    expect(opened(xmla)).toBe(israel.UName)
+  })
+
+  it('stays closed when the query after closing it fails', async () => {
+    const { xmla, connection } = designed()
+    xmla.expand({ value: israel as never, area: 'rows' })
+    await xmla.getData('Cellset')
+    xmla.collapse({ value: israel as never, area: 'rows' })
+    connection.fetch.mockRejectedValueOnce(new Error('timeout'))
+    await expect(xmla.getData('Cellset')).rejects.toThrow('timeout')
+    expect(opened(xmla)).toBe('')
   })
 })

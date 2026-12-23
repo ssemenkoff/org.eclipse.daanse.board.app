@@ -34,6 +34,7 @@ const {
   deselectedItems,
   changeSelection,
   setSelectAll,
+  learn,
 } = await useFilterTreeDataSource(props.rootHierarchy, props.api, props.catalog);
 
 const {
@@ -44,12 +45,14 @@ const {
   triggerExpandedWithSearch,
   expanded,
   search,
-  searchSelectAll,
-  searchSelectedItems,
-  searchDeselectedItems,
-  searchSetSelectAll,
-  searchChangeSelection,
-} = await useSearchResultTreeData(props.rootHierarchy, props.api);
+} = await useSearchResultTreeData(props.rootHierarchy, props.api, props.catalog, {
+  selectAll,
+  selectedItems,
+  deselectedItems,
+  setSelectAll,
+  changeSelection,
+  learn,
+});
 
 const treeData = ref({
   nodes: tree,
@@ -67,9 +70,9 @@ const onSearch = debounce((val: string) => {
     treeData.value = {
       nodes: filteredTree,
       onExpanded: triggerExpandedWithSearch,
-      setSelectAll: searchSetSelectAll,
-      changeSelection: searchChangeSelection,
-      selectAll: searchSelectAll,
+      setSelectAll: setSelectAll,
+      changeSelection: changeSelection,
+      selectAll: selectAll,
       key: "SearchTree",
       expanded: expanded,
     };
@@ -90,6 +93,13 @@ const onSearch = debounce((val: string) => {
 }, 500);
 
 watch(searchValue, (val) => onSearch(val));
+watch(searchBy, () => onSearch(searchValue.value));
+
+/* The open branches are held here, so the tree opens one only once it is told. */
+function openBranches(ids: string[]) {
+  treeData.value.expanded = ids;
+  void treeData.value.onExpanded(ids);
+}
 
 // selection state
 const multipleChoise = ref(
@@ -105,27 +115,15 @@ defineExpose({ resetSelection });
 
 // emit selection changes to parent (kebab-case: "set-selection")
 const emitSelectFunc = () => {
-  if (searchValue.value) {
-    emit("set-selection", {
-      enabled: true,
-      multipleChoise: multipleChoise.value,
-      selectedItem: singleSelection.value,
-      selectAll: searchSelectAll.value,
-      deselectedItems: searchDeselectedItems.value,
-      selectedItems: searchSelectedItems.value,
-      originalItem: props.rootHierarchy.item,
-    });
-  } else {
-    emit("set-selection", {
-      enabled: true,
-      multipleChoise: multipleChoise.value,
-      selectedItem: singleSelection.value,
-      selectAll: selectAll.value,
-      deselectedItems: deselectedItems.value,
-      selectedItems: selectedItems.value,
-      originalItem: props.rootHierarchy.item,
-    });
-  }
+  emit("set-selection", {
+    enabled: true,
+    multipleChoise: multipleChoise.value,
+    selectedItem: singleSelection.value,
+    selectAll: selectAll.value,
+    deselectedItems: deselectedItems.value,
+    selectedItems: selectedItems.value,
+    originalItem: props.rootHierarchy.item,
+  });
 };
 
 watch(multipleChoise, emitSelectFunc);
@@ -133,19 +131,8 @@ watch(selectAll, emitSelectFunc);
 watch(selectedItems, emitSelectFunc);
 watch(deselectedItems, emitSelectFunc);
 watch(singleSelection, emitSelectFunc);
-watch(searchSelectAll, emitSelectFunc);
-watch(searchDeselectedItems, emitSelectFunc);
-watch(searchSelectedItems, emitSelectFunc);
 
-const emptySelection = computed(() => {
-  if (searchValue.value) {
-    return (
-      !searchSelectedItems.value.length && !searchDeselectedItems.value.length
-    );
-  } else {
-    return !selectedItems.value.length && !deselectedItems.value.length;
-  }
-});
+const emptySelection = computed(() => !selectedItems.value.length && !deselectedItems.value.length);
 
 function selectFilter(e: any) {
   singleSelection.value = e;
@@ -201,7 +188,7 @@ onMounted(() => {
         :nodes="treeData.nodes"
         :expanded="treeData.expanded"
         text-by="Caption"
-        @update:expanded="treeData.onExpanded"
+        @update:expanded="openBranches"
       >
         <template #content="node">
           <div v-if="node.isLoading" class="flex align-center">
@@ -212,12 +199,14 @@ onMounted(() => {
             :class="['member', { 'member--on': !multipleChoise && node.id === singleSelection.id }]"
             @click.stop.prevent="selectFilter(node)"
           >
+            <!-- Not prevented: a browser puts a prevented checkbox back to what it was, after it was drawn anew. -->
             <DCheckbox
               v-if="multipleChoise"
               class="mr-2"
-              :model-value="node.partiallySelected ? true : node.selected"
+              :model-value="!!node.selected && !node.partiallySelected"
               :indeterminate="!!node.partiallySelected"
-              @click.stop.prevent="treeData.changeSelection(node)"
+              @click.stop
+              @update:model-value="treeData.changeSelection(node)"
             />
             <div style="width: 100%">{{ node.Caption }}</div>
             <DIcon

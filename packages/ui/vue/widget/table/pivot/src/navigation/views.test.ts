@@ -109,12 +109,12 @@ describe('cascade by hierarchy', () => {
     expect(tileLabels(wrapper)).toEqual(['Canada', 'Mexico', 'USA'])
 
     await tile(wrapper, 'USA').trigger('click')
-    expect(tileLabels(wrapper)).toEqual(['USA (gesamt)', 'CA', 'OR', 'WA'])
+    expect(tileLabels(wrapper)).toEqual(['USA (total)', 'CA', 'OR', 'WA'])
 
     await tile(wrapper, 'CA').trigger('click')
     expect(tileLabels(wrapper)).toEqual(['1997', '1998'])
     await tile(wrapper, '1997').trigger('click')
-    expect(tileLabels(wrapper)).toEqual(['1997 (gesamt)', 'Q1', 'Q2', 'Q3', 'Q4'])
+    expect(tileLabels(wrapper)).toEqual(['1997 (total)', 'Q1', 'Q2', 'Q3', 'Q4'])
     await tile(wrapper, 'Q1').trigger('click')
 
     expect(store.state.slice).toEqual({ axis2: Q1, axis3: CA })
@@ -124,9 +124,9 @@ describe('cascade by hierarchy', () => {
   it('takes a parent as a whole', async () => {
     const { store, wrapper } = mountCascade()
     await tile(wrapper, 'USA').trigger('click')
-    await tile(wrapper, 'USA (gesamt)').trigger('click')
+    await tile(wrapper, 'USA (total)').trigger('click')
     await tile(wrapper, '1997').trigger('click')
-    await tile(wrapper, '1997 (gesamt)').trigger('click')
+    await tile(wrapper, '1997 (total)').trigger('click')
     expect(store.state.slice).toEqual({ axis2: Y1997, axis3: USA })
   })
 

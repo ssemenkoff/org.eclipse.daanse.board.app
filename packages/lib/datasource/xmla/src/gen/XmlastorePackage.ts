@@ -68,7 +68,6 @@ export class XmlastorePackage extends BasicEPackage {
     I_XMLA_STORE_CONFIGURATION: null as unknown as EClass,
     I_XMLA_STORE_CONFIGURATION__CONNECTION: null as unknown as EAttribute | EReference,
     I_XMLA_STORE_CONFIGURATION__REQUEST_PARAMS: null as unknown as EAttribute | EReference,
-    I_XMLA_STORE_CONFIGURATION__USE_VISUAL_EDITOR: null as unknown as EAttribute | EReference,
     I_XMLA_STORE_CONFIGURATION__MDX: null as unknown as EAttribute | EReference,
     I_XMLA_STORE_CONFIGURATION__DRILLDOWN_STATE: null as unknown as EAttribute | EReference,
     I_XMLA_STORE_CONFIGURATION__POLLING_INTERVAL: null as unknown as EAttribute | EReference,
@@ -177,14 +176,6 @@ export class XmlastorePackage extends BasicEPackage {
     iXmlaStoreConfigurationClass.getEStructuralFeatures().push(iXmlaStoreConfiguration_requestParams);
     XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__REQUEST_PARAMS = iXmlaStoreConfiguration_requestParams;
 
-    // Create useVisualEditor feature
-    const iXmlaStoreConfiguration_useVisualEditor = new BasicEAttribute();
-    iXmlaStoreConfiguration_useVisualEditor.setName('useVisualEditor');
-    iXmlaStoreConfiguration_useVisualEditor.setLowerBound(0);
-    iXmlaStoreConfiguration_useVisualEditor.setUpperBound(1);
-    iXmlaStoreConfigurationClass.getEStructuralFeatures().push(iXmlaStoreConfiguration_useVisualEditor);
-    XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__USE_VISUAL_EDITOR = iXmlaStoreConfiguration_useVisualEditor;
-
     // Create mdx feature
     const iXmlaStoreConfiguration_mdx = new BasicEAttribute();
     iXmlaStoreConfiguration_mdx.setName('mdx');
@@ -245,7 +236,6 @@ export class XmlastorePackage extends BasicEPackage {
     (XmlastorePackage.Literals.X_M_L_A_REQUEST_PARAMS__CHAPTERS as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EJavaObject')!);
     (XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__CONNECTION as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__REQUEST_PARAMS as BasicEReference).setEType(XmlastorePackage.Literals.X_M_L_A_REQUEST_PARAMS);
-    (XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__USE_VISUAL_EDITOR as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EBoolean')!);
     (XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__MDX as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EString')!);
     (XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__DRILLDOWN_STATE as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EJavaObject')!);
     (XmlastorePackage.Literals.I_XMLA_STORE_CONFIGURATION__POLLING_INTERVAL as BasicEAttribute).setEType(getEcorePackage().getEClassifier('EInt')!);

@@ -35,6 +35,7 @@ import {
   CALCULATED_MEMBER_PROPERTIES,
   CELL_PROPERTIES,
   DEPRECATED_MEMBER_PROPERTIES,
+  isVbaFunction,
   lookupFunction,
 } from './mdx-functions.js'
 import { argumentSlotCount } from './mdx-call-slots.js'
@@ -280,7 +281,7 @@ export class MdxValidator {
     if (slicer && isSetExpression(slicer) && slicer.items.length > 1) {
       accept(
         'warning',
-        'The WHERE slicer fixes a coordinate. A set with more than one member is aggregated implicitly; wrap it in Aggregate() to make that explicit.',
+        'The WHERE slicer fixes a coordinate. A set with more than one member is aggregated implicitly.',
         { node: select, property: 'slicer' },
       )
     }
@@ -411,7 +412,12 @@ export class MdxValidator {
     if (!call.name) {
       return
     }
+    // A library's own function is known to the server alone.
+    if (call.library) return
+    // RETURN NAME(...), KEY(...): what a DRILLTHROUGH gives of an attribute.
+    if (call.$containerProperty === 'returns') return
     const signature = lookupFunction(call.name)
+    if (!signature && isVbaFunction(call.name)) return
     if (!signature) {
       accept('warning', `Unknown MDX function '${call.name}'.`, {
         node: call,

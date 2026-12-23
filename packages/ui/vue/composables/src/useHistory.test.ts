@@ -21,7 +21,7 @@
 import { describe, expect, it } from 'vitest'
 import { effectScope } from 'vue'
 import { LayoutItemImpl, PageImpl, WidgetImpl } from 'org.eclipse.daanse.board.app.lib.model.workspace'
-import { useHistory } from './useHistory'
+import { unrecorded, useHistory } from './useHistory'
 
 function aPage() {
   const page = new PageImpl()
@@ -162,6 +162,41 @@ describe('useHistory', () => {
       history.record('zwei', () => { item.x = 20 })
       expect(history.canRedo.value).toBe(false)
       expect(item.x).toBe(20)
+    })
+  })
+})
+
+describe('taking back in the middle of a gesture', () => {
+  it('waits for its end: a dialog open over the board compares with what was', () => {
+    const { page, item } = aPage()
+    withHistory(page, (history) => {
+      history.record('moved', () => (item.x = 50))
+      history.begin('settings')
+      history.undo()
+      expect(item.x).toBe(50)
+      history.drop()
+      history.undo()
+      expect(item.x).not.toBe(50)
+      history.begin('settings')
+      history.redo()
+      expect(item.x).not.toBe(50)
+      history.end()
+      history.redo()
+      expect(item.x).toBe(50)
+    })
+  })
+})
+
+describe('a change nobody made', () => {
+  it('is no step, and leaves what can be redone alone', () => {
+    const { page, item } = aPage()
+    withHistory(page, (history) => {
+      history.record('moved', () => (item.x = 50))
+      history.undo()
+      unrecorded(() => (item.y = 70))
+      expect(history.canUndo.value).toBe(false)
+      expect(history.canRedo.value).toBe(true)
+      expect(item.y).toBe(70)
     })
   })
 })

@@ -67,6 +67,9 @@ export type ConfigurationOf<T> = Omit<T, keyof EObject>
  */
 void BaseconnectionPackage.eINSTANCE
 
+/** Why a subscriber is told: 'poll' is a tick of the clock, anything else a change. */
+export type NotifyReason = 'poll' | undefined
+
 // export default abstract class BaseDatasource extends UsesComputedVariable implements IDataRetrieveable {
 export abstract class BaseDatasource extends UsesComputedVariable implements IDataRetrieveable{
   private subscribers: any[] = []
@@ -97,9 +100,11 @@ export abstract class BaseDatasource extends UsesComputedVariable implements IDa
     })
 
     this.pollingEnabled = configuration.pollingEnabled ?? false
+    // Configured again with polling off: the clock of the configuration before stops.
+    if (!this.pollingEnabled) this.stopPolling()
   }
 
-  subscribe(subscriber: () => any) {
+  subscribe(subscriber: (reason?: NotifyReason) => any) {
     this.subscribers.push(subscriber)
     // Return unsubscribe function
     return () => {
@@ -107,13 +112,13 @@ export abstract class BaseDatasource extends UsesComputedVariable implements IDa
     }
   }
 
-  unsubscribe(subscriber: () => any) {
+  unsubscribe(subscriber: (reason?: NotifyReason) => any) {
     this.subscribers = this.subscribers.filter(sub => sub !== subscriber)
   }
 
-  notify() {
+  notify(reason?: NotifyReason) {
     this.subscribers.forEach(subscriber => {
-      subscriber()
+      subscriber(reason)
     })
   }
 
@@ -134,17 +139,15 @@ export abstract class BaseDatasource extends UsesComputedVariable implements IDa
         * slower the longer it stood open.
         */
         await this.getOriginalData()
-        this.notify()
+        this.notify('poll')
       } catch (error) {
         console.warn('Polling error', error)
       }
     }, this.pollingInterval)
 
-    console.log('Started polling', this.pollingIntervalId)
   }
 
   stopPolling() {
-    console.log('Stopping polling', this.pollingIntervalId)
     this.pollingActive = false
 
     if (this.pollingIntervalId !== null) {

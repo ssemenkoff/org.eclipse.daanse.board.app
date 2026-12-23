@@ -14,11 +14,11 @@ Contributors:
 <script lang="ts" setup>
 import { inject } from 'vue'
 import { toRefs, ref, shallowRef, watch, onMounted, onUnmounted, computed } from "vue";
-import { pivotSlice, sliceByKeys, sliceKeys, type Cellset } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
+import { pivotSlice, positionsOf, sliceByKeys, sliceKeys, type Cellset } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import PivotNavigator from './navigation/PivotNavigator.vue'
 import { createNavigationStore, type NavigationSettings } from './navigation/store'
 import { isFor, PIVOT_EVENTS, type SelectionChangedEvent, type SliceChangedEvent } from './navigation/events'
-import { useVariableRepository, useDatasourceRepository, useTranslation, useEObject, VariableWrapper, plainSettings } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { unrecorded, useVariableRepository, useDatasourceRepository, useTranslation, useEObject, VariableWrapper, plainSettings } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { PivotTable as PivotTableComponent } from 'org.eclipse.daanse.board.app.ui.vue.common.xmla';
 import type { PivotTable } from "./gen/PivotTable";
 // The class to instantiate: in emf mode the plain name is the interface
@@ -80,7 +80,7 @@ const modelled = computed(() => modelledSettings(config.value))
  * "Cannot set properties of undefined (setting 'target')" whenever a pivot
  * table's settings came to it as a plain object.
  */
-const handBack = () => { if (modelled.value !== (config.value as unknown)) config.value = modelled.value }
+const handBack = () => { if (modelled.value !== (config.value as unknown)) unrecorded(() => { config.value = modelled.value }) }
 // Not immediate: an immediate watcher runs during setup whatever its flush.
 onMounted(handBack)
 watch(modelled, handBack, { flush: 'post' })
@@ -195,11 +195,21 @@ const stylingProps = computed(() => ({
   conditionalFormats: parsedNestedPivots.value.conditionalFormats as any[],
 }));
 
-const dataProps = computed(() => ({
-  showRowsProperties: settings.value?.showRowsProperties || defaultConfig.showRowsProperties,
-  showColumnsProperties: settings.value?.showColumnsProperties || defaultConfig.showColumnsProperties,
-  showSingleMeasureHeader: settings.value?.showSingleMeasureHeader ?? defaultConfig.showSingleMeasureHeader,
-}))
+/*
+ * What of the settings the query depends on. The same object as long as none
+ * of it changes: every notice from the settings - a view, a threshold - made
+ * a new one, and each asked the server again.
+ */
+type DataProps = { showRowsProperties: boolean; showColumnsProperties: boolean; showSingleMeasureHeader: boolean }
+const dataProps = computed<DataProps>(before => {
+  const now: DataProps = {
+    showRowsProperties: settings.value?.showRowsProperties || defaultConfig.showRowsProperties,
+    showColumnsProperties: settings.value?.showColumnsProperties || defaultConfig.showColumnsProperties,
+    showSingleMeasureHeader: settings.value?.showSingleMeasureHeader ?? defaultConfig.showSingleMeasureHeader,
+  }
+  const same = before && (Object.keys(now) as (keyof DataProps)[]).every(key => now[key] === before[key])
+  return same ? before : now
+})
 
 // Replaced as a whole on every load, never mutated: no deep reactivity over
 // what can be hundreds of thousands of cells
@@ -280,15 +290,36 @@ const tableData = computed(() => {
   }
 })
 
+/* The members of the page and chapter shown: a cell stands for them too. */
+const sliceMembers = computed(() => {
+  if (!cellset.value || !navigation.hasNavigation.value) return []
+  const { axis2, axis3 } = navigation.state.slice
+  return [axis2, axis3].flatMap((position, i) =>
+    (positionsOf(cellset.value!, i + 2)[position]?.members ?? []).map(member => member.uniqueName),
+  )
+})
+
 const sliceEvent = (): SliceChangedEvent | null => {
   if (!cellset.value) return null
   return { source: widgetId?.value, ...sliceKeys(cellset.value, navigation.state.slice) }
 }
+/*
+ * What this pivot last told the others, or took over from them. Only
+ * something else is told: a new answer puts new objects in the place of the
+ * old ones, and two pivots that each repeated what they heard kept each
+ * other - and the page - busy for ever.
+ */
+let sliceKnown = ''
+let selectionKnown = JSON.stringify([])
 watch(
   () => [navigation.state.slice.axis2, navigation.state.slice.axis3],
   () => {
     const event = sliceEvent()
-    if (event && navigation.state.touched) eventBus.emit(PIVOT_EVENTS.sliceChanged, event)
+    if (!event || !navigation.state.touched) return
+    const now = JSON.stringify([event.axis2, event.axis3])
+    if (now === sliceKnown) return
+    sliceKnown = now
+    eventBus.emit(PIVOT_EVENTS.sliceChanged, event)
   },
 )
 watch(
@@ -299,6 +330,9 @@ watch(
       source: widgetId?.value,
       slices: selection.map(slice => sliceKeys(cellset.value!, slice)),
     }
+    const now = JSON.stringify(event.slices)
+    if (now === selectionKnown) return
+    selectionKnown = now
     eventBus.emit(PIVOT_EVENTS.selectionChanged, event)
   },
 )
@@ -313,15 +347,20 @@ const followSlice = (event: SliceChangedEvent) => {
     axis2: event.axis2 ?? undefined,
     axis3: event.axis3 ?? undefined,
   })
-  if (slice) navigation.select(slice)
+  if (!slice) return
+  const keys = sliceKeys(cellset.value, slice)
+  sliceKnown = JSON.stringify([keys.axis2, keys.axis3])
+  navigation.select(slice)
 }
 const followSelection = (event: SelectionChangedEvent) => {
   if (!isFor(event, widgetId?.value) || !cellset.value) return
-  navigation.clearSelection()
-  for (const keys of event.slices ?? []) {
-    const slice = sliceByKeys(cellset.value, { axis2: keys.axis2 ?? undefined, axis3: keys.axis3 ?? undefined })
-    if (slice) navigation.toggleSelection(slice)
-  }
+  const held = cellset.value
+  const slices = (event.slices ?? []).flatMap(keys => {
+    const slice = sliceByKeys(held, { axis2: keys.axis2 ?? undefined, axis3: keys.axis3 ?? undefined })
+    return slice ? [slice] : []
+  })
+  selectionKnown = JSON.stringify(slices.map(slice => sliceKeys(held, slice)))
+  navigation.setSelection(slices)
 }
 onMounted(() => {
   eventBus.on(PIVOT_EVENTS.sliceChanged, followSlice)
@@ -361,6 +400,8 @@ const tableBindings = computed(() => ({
   propertiesRows: tableData.value?.propertiesRows,
   propertiesCols: tableData.value?.propertiesCols,
   cubeName: cubeName.value,
+  fixed: tableData.value?.tableState?.fixed ?? false,
+  sliceMembers: sliceMembers.value,
   ...stylingProps.value,
 }))
 /* The table in the Table mode's popover: smaller type, lower rows, narrower columns. */
@@ -389,6 +430,8 @@ const tableListeners = {
   <div class="text-container daanse-widget" @click="emitClick" @contextmenu.prevent="emitRightClick">
     <!-- daanse-widget: where the tokens of ui.vue.controls/src/widget-tokens.css
       apply on a page that embeds the widget without the board's stylesheet. -->
+    <!-- Opened, the server did not know the member: the table is the one before, and says so. -->
+    <p v-if="data?.refused" class="pivot-failed" role="alert">{{ t('Widget.refused', { error: data.refused }) }}</p>
     <div class="component">
       <PivotNavigator
         v-if="data && cellset && navigation.hasNavigation.value"

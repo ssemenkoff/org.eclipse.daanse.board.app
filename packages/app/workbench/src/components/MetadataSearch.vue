@@ -21,7 +21,7 @@ Contributors:
   what it answers joins the hits below those already shown.
 -->
 <script setup lang="ts">
-import { computed, inject, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { getCell, parseCellset } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import { WORKBENCH } from '../state/workbench'
@@ -35,6 +35,7 @@ import {
   searchEntries,
   searchableHierarchies,
   type MetadataEntry,
+  type SearchDialect,
 } from '../state/metadata'
 
 const emit = defineEmits<{
@@ -62,6 +63,8 @@ const remote = shallowRef<{ needle: string; members: any[] } | null>(null)
 const searching = ref(false)
 const searchFailed = ref(false)
 let asked = 0
+/* How the server open now likes the question put; found by asking, the other way where it refuses the first. */
+let dialect: { server: string | null; use: SearchDialect } | null = null
 
 function needsServer(needle: string): boolean {
   if (needle.length < SERVER_SEARCH_MIN_LENGTH) return false
@@ -75,11 +78,23 @@ async function askServer(needle: string) {
   searching.value = false
   if (!needsServer(needle)) return
   const hierarchies = searchableHierarchies(wb.metadata.value)
-  const statement = memberSearchStatement(wb.cube.value, hierarchies, needle)
-  if (!statement) return
+  const server = wb.activeId.value
+  const put = (use: SearchDialect) => memberSearchStatement(wb.cube.value, hierarchies, needle, undefined, use)
+  if (!put('mondrian')) return
   searching.value = true
   try {
-    const cellset = parseCellset(await wb.execute(statement))
+    const known = dialect?.server === server ? dialect.use : null
+    let use: SearchDialect = known ?? 'mondrian'
+    let answer: unknown
+    try {
+      answer = await wb.execute(put(use)!)
+    } catch (error) {
+      if (known || at !== asked) throw error
+      use = 'ssas'
+      answer = await wb.execute(put(use)!)
+    }
+    dialect = { server, use }
+    const cellset = parseCellset(answer)
     if (at !== asked) return
     const members = cellset
       ? hierarchies.flatMap((hierarchy, index) => membersFromSearchCell(String(getCell(cellset, [index])?.value ?? ''), hierarchy))
@@ -113,6 +128,21 @@ const BADGE: Record<MetadataEntry['kind'], string> = {
   kpi: '◎',
 }
 
+/*
+ * A click shows the entry, a double click inserts it: the first of the two
+ * opened the dialog, and the second landed on what the dialog covers.
+ */
+let clicked: ReturnType<typeof setTimeout> | undefined
+function inspect(entry: MetadataEntry) {
+  clearTimeout(clicked)
+  clicked = setTimeout(() => emit('inspect', { title: entry.caption, kind: entry.kind, row: entry.row }), 250)
+}
+function insert(entry: MetadataEntry) {
+  clearTimeout(clicked)
+  emit('insert', entry.uniqueName)
+}
+onBeforeUnmount(() => clearTimeout(clicked))
+
 function drag(event: DragEvent, entry: MetadataEntry) {
   event.dataTransfer?.setData('text/plain', entry.uniqueName)
 }
@@ -130,8 +160,8 @@ function drag(event: DragEvent, entry: MetadataEntry) {
         tabindex="0"
         :title="entry.uniqueName"
         @dragstart="drag($event, entry)"
-        @click="emit('inspect', { title: entry.caption, kind: entry.kind, row: entry.row })"
-        @dblclick="emit('insert', entry.uniqueName)"
+        @click="inspect(entry)"
+        @dblclick="insert(entry)"
         @keydown.enter="emit('insert', entry.uniqueName)"
       >
         <span class="search__badge" :class="`search__badge--${entry.kind}`">{{ BADGE[entry.kind] }}</span>

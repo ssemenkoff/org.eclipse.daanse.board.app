@@ -23,6 +23,7 @@
     "fontSize": "Font size (px)",
     "headerFontWeight": "Header font weight",
     "textAlign": "Text alignment (cells)",
+    "textAlignHint": "Of text. Numbers stay on the right, so that their digits line up.",
     "levelNumber": "Level number",
     "background": "Background colour",
     "textColor": "Text colour",
@@ -83,9 +84,11 @@
   "Widget": {
     "name": "Pivot table",
     "loading": "Loading…",
-    "failed": "The query failed: {{error}}"
+    "failed": "The query failed: {{error}}",
+    "refused": "The server could not open this: {{error}}"
   },
   "Navigation": {
+    "whole": "{{name}} (total)",
     "modes": {
       "standard": "Standard",
       "cascade": "Cascade",

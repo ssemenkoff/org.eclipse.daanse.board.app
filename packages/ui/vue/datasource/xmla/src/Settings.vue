@@ -11,10 +11,15 @@ Contributors:
     Smart City Jena
 -->
 
+<script lang="ts">
+/** The fields put aside per cube, by the configuration they were taken from. */
+const fieldsByCube = new WeakMap<object, Record<string, { requestParams: unknown; drilldownState: unknown }>>();
+</script>
+
 <script setup lang="ts">
 import { DInput, DSelect, DSwitch } from 'org.eclipse.daanse.board.app.ui.vue.controls'
 import { debounce } from 'lodash';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, toRaw, watch } from 'vue';
 import { XmlaStore } from 'org.eclipse.daanse.board.app.lib.datasource.xmla';
 import { inject } from 'vue'
 import { type ConnectionRepository, identifier as connectionIdentifier } from 'org.eclipse.daanse.board.app.lib.api.connection'
@@ -54,6 +59,23 @@ watch(async () => config.connection, async () => {
   if (config.connection) {
     cubes.value = await XmlaStore.fetchCubes(config.connection, connectionRepository);
   }
+});
+
+/*
+ * The fields belong to the cube they were taken from: asked of another one,
+ * the server refuses the names it does not have. They are put aside with
+ * their cube and come back with it while the source is being edited - also
+ * after a look at the preview, which takes this form away and brings a new one. Written MDX
+ * stays - it is somebody's text. Another configuration altogether is not a
+ * cube somebody changed.
+ */
+watch([() => config, () => config.cube], ([now, cube], [before, left]) => {
+  if (now !== before || !left || cube === left) return;
+  const fieldsOf = fieldsByCube.get(toRaw(config)) ?? {};
+  fieldsByCube.set(toRaw(config), fieldsOf);
+  fieldsOf[left] = { requestParams: config.requestParams, drilldownState: config.drilldownState };
+  config.requestParams = fieldsOf[cube]?.requestParams;
+  config.drilldownState = fieldsOf[cube]?.drilldownState;
 });
 
 onMounted(async () => {

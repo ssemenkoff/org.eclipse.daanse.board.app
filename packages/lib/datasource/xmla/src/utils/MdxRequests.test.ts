@@ -13,6 +13,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { getMdxRequest } from './MdxRequestConstructor'
+import { DrilldownHandler } from '../classes/DrilldownHandler'
 import { getRowsDrilldownRequestString } from './Drilldown'
 import { parseMdxRequest, parseRequestToTable } from 'org.eclipse.daanse.board.app.lib.xmla.answer'
 
@@ -65,6 +66,13 @@ describe('member properties', () => {
 
   it('are asked for when it does', async () => {
     expect(await request({ showRowsProperties: true })).toContain('[Store].[Store Name].[Store Type]')
+  })
+
+  it('leave out what the system keeps beside them, which Analysis Services refuses by name', async () => {
+    const system = [{ ...properties[0], PROPERTY_TYPE: '1' }, { ...properties[0], PROPERTY_NAME: 'TRAN0', PROPERTY_TYPE: '5' }, { ...properties[0], PROPERTY_NAME: 'KEY0', PROPERTY_TYPE: '4' }]
+    const mdx = await getMdxRequest('Sales', [], [], [], [], [hierarchy('[Store]')], [values], [unitSales], { showRowsProperties: true }, system, [], levels)
+    expect(mdx).toContain('[Store Type]')
+    expect(mdx).not.toMatch(/KEY0|TRAN0/)
   })
 
   it('are asked for when nobody says - the table and the OGC composer read them', async () => {
@@ -269,7 +277,6 @@ describe('a lone measure with its header hidden', () => {
 describe('the table state of an answer', () => {
   it('is a list of its own each time, so a view sees a member expanded since', async () => {
     const { XmlaStore } = await import('../classes/index')
-    const { DrilldownHandler } = await import('../classes/DrilldownHandler')
     const store = Object.create(XmlaStore.prototype)
     const metadata = { getProperties: () => [], getLevels: () => levels, getDimensions: () => [] }
     const all = { u: '[Gender].[All Gender]', c: 'All Gender' }
@@ -308,10 +315,7 @@ describe('a query without a measure', () => {
       askUpdateable: false,
       // The designer takes Values off the columns once Data is empty.
       requestParams: { rows: [hierarchy('[Gender]')], columns: measures.length ? [values] : [], measures, filters: [], pages: [], chapters: [] },
-      drilldownHandler: {
-        rowsDrilldownMembers: [], columnsDrilldownMembers: [], rowsExpandedMembers: [], columnsExpandedMembers: [],
-        flushExpands: () => {}, flushDrilldowns: () => {},
-      },
+      drilldownHandler: new DrilldownHandler(connection as any, {}),
       connectionRepository: { getConnection: () => connection },
       metadata,
       queryMetadata: async () => metadata,

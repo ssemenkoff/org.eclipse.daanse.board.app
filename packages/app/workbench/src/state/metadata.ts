@@ -120,6 +120,40 @@ export function entriesOf(metadata: CubeMetadata): MetadataEntry[] {
   ].filter(e => e.uniqueName)
 }
 
+/**
+ * Which hierarchies a piece of MDX names, by the cube's own metadata: every
+ * name in it, cut from its end until it is one the cube has. Empty where the
+ * cube knows none of them - then nobody can say.
+ */
+export function hierarchiesIn(metadata: CubeMetadata, text: string): Set<string> {
+  const known = new Map(metadata.hierarchies.map(r => [String(r.HIERARCHY_UNIQUE_NAME ?? '').toLowerCase(), String(r.HIERARCHY_UNIQUE_NAME)]))
+  for (const m of metadata.members) {
+    if (m.HIERARCHY_UNIQUE_NAME) known.set(String(m.MEMBER_UNIQUE_NAME ?? '').toLowerCase(), String(m.HIERARCHY_UNIQUE_NAME))
+  }
+  const found = new Set<string>()
+  for (const [chain] of text.matchAll(/\[(?:[^\]]|\]\])*\](?:\.&?\[(?:[^\]]|\]\])*\])*/g)) {
+    if (/^\[Measures\]/i.test(chain)) {
+      found.add('[Measures]')
+      continue
+    }
+    const parts = chain.toLowerCase().match(/&?\[(?:[^\]]|\]\])*\]/g) ?? []
+    for (let n = parts.length; n > 0; n--) {
+      const hierarchy = known.get(parts.slice(0, n).join('.'))
+      if (!hierarchy) continue
+      found.add(hierarchy)
+      break
+    }
+  }
+  return found
+}
+
+/** Whether two pieces of MDX name the same hierarchy; undefined where the cube cannot say. */
+export function shareHierarchy(metadata: CubeMetadata, a: string, b: string): boolean | undefined {
+  const [first, second] = [hierarchiesIn(metadata, a), hierarchiesIn(metadata, b)]
+  if (!first.size || !second.size) return undefined
+  return [...second].some(hierarchy => first.has(hierarchy))
+}
+
 /** Hits for a search of one letter; longer needles get the full list. */
 export const SHORT_SEARCH_LIMIT = 50
 export const SEARCH_LIMIT = 200
@@ -205,18 +239,26 @@ export function searchableHierarchies(metadata: CubeMetadata): string[] {
     .filter(Boolean)
 }
 
+/** Neither server reads the other's way to ask for a caption and to join texts. */
+const DIALECTS = {
+  mondrian: { caption: 'Caption', joined: '||' },
+  ssas: { caption: 'Member_Caption', joined: '+' },
+}
+export type SearchDialect = keyof typeof DIALECTS
+
 /**
  * The statement that finds members whose caption holds the needle, case
  * aside; null when there is nothing to ask. Each cell holds the members as
  * lines of unique name, a tab, caption.
  */
-export function memberSearchStatement(cube: string, hierarchies: string[], needle: string, perHierarchy = SERVER_SEARCH_PER_HIERARCHY): string | null {
+export function memberSearchStatement(cube: string, hierarchies: string[], needle: string, perHierarchy = SERVER_SEARCH_PER_HIERARCHY, dialect: SearchDialect = 'mondrian'): string | null {
   const term = needle.trim().toUpperCase()
   if (!cube || !term || !hierarchies.length) return null
+  const { caption, joined } = DIALECTS[dialect]
   const members = hierarchies.map((hierarchy, index) => {
     const current = `${hierarchy}.CurrentMember`
-    const found = `Head(Filter(${hierarchy}.AllMembers, InStr(1, UCase(${current}.Caption), ${mdxString(term)}) > 0), ${perHierarchy})`
-    return `  MEMBER [Measures].[__search ${index}] AS Generate(${found}, ${current}.UniqueName || "${FIELD}" || ${current}.Caption, "${ROW}")`
+    const found = `Head(Filter(${hierarchy}.AllMembers, InStr(1, UCase(${current}.${caption}), ${mdxString(term)}) > 0), ${perHierarchy})`
+    return `  MEMBER [Measures].[__search ${index}] AS Generate(${found}, ${current}.UniqueName ${joined} "${FIELD}" ${joined} ${current}.${caption}, "${ROW}")`
   })
   const columns = hierarchies.map((_, index) => `[Measures].[__search ${index}]`).join(', ')
   return `WITH\n${members.join('\n')}\nSELECT {${columns}} ON COLUMNS\nFROM [${cube.replace(/]/g, ']]')}]`

@@ -59,15 +59,28 @@ export async function useFilterTreeDataSource(element: {
   item: MDSchemaHierarchy;
   filters: any;
 }, api: any, catalog: any) {
-    console.log('useFilterTreeDataSource called with element:', element);
-    console.log('useFilterTreeDataSource called with api:', api);
-    console.log('useFilterTreeDataSource called with catalog:', catalog);
 
   const tree = ref([] as any[]);
   const selectedItems = ref([] as SelectionItem[]);
   const deselectedItems = ref([] as SelectionItem[]);
   const selectAll = ref(false);
-  let treeSelection = [] as any[];
+  /*
+   * Which member stands under which, for every member seen so far - in the
+   * tree, in the results of a search, above a stored selection. A tick acts
+   * on what is under a member, and the closed branches do not say what is.
+   */
+  const parents = new Map<string, string>();
+  const learn = (member: any, parent: string | undefined = member.PARENT_UNIQUE_NAME) => {
+    if (parent && member.UName) parents.set(member.UName, parent);
+  };
+  const isUnder = (name: string, above: string) => {
+    const seen = new Set<string>();
+    for (let at = parents.get(name); at && !seen.has(at); at = parents.get(at)) {
+      if (at === above) return true;
+      seen.add(at);
+    }
+    return false;
+  };
 
   if (element.filters) {
     selectAll.value = element.filters.selectAll ?? selectAll.value;
@@ -82,12 +95,10 @@ export async function useFilterTreeDataSource(element: {
       `;
 
     const childMembersResponce = await api.getMDX(mdx, catalog);
-    console.log('childMembersResponce in <useFilterTreeDataSource>', childMembersResponce.Body.ExecuteResponse.return.root.Axes.Axis[0]);
     const childMembers = optionalArrayToArray(
       childMembersResponce.Body.ExecuteResponse.return.root.Axes.Axis[0].Tuples
         .Tuple
     ).map((e) => getTreeItem(e));
-    console.log('childMembers in <useFilterTreeDataSource>', childMembers);
 
     if (selectedItems.value.length || deselectedItems.value.length) {
       let joinedMembers = "";
@@ -116,15 +127,7 @@ export async function useFilterTreeDataSource(element: {
         treeSelectionResponce.Body.ExecuteResponse.return.root.Axes.Axis[0]
           .Tuples.Tuple
       );
-      treeSelection = treeSelectionTupples.map((e) => {
-        return {
-          ...e.Member,
-          UName: e.Member.UName,
-          hasChild: treeSelectionTupples.some(
-            (member) => member.Member.PARENT_UNIQUE_NAME === e.Member.UName
-          ),
-        };
-      });
+      treeSelectionTupples.forEach((e) => learn(e.Member));
     }
 
     tree.value = childMembers;
@@ -147,6 +150,7 @@ export async function useFilterTreeDataSource(element: {
               .Tuples.Tuple
           ).map((e) => getTreeItem(e, treeNode.selected));
 
+          children.forEach((child) => learn(child, treeNode.UName));
           treeNode.children = [...children];
         } catch (e) {
           console.log(e);
@@ -186,12 +190,10 @@ export async function useFilterTreeDataSource(element: {
 
   function computePartialSelection(treeNode: any) {
     if (!treeNode.children?.some((e: any) => !e.isLoading)) {
-      const currentSelectionDesc = treeSelection.find(
-        (s) => s.UName === treeNode.UName
-      );
-      if (currentSelectionDesc?.hasChild) {
-        treeNode.partiallySelected = true;
-      }
+      // Not opened yet: what is chosen under it says whether it is all, some or none.
+      const others = treeNode.selected ? deselectedItems.value : selectedItems.value;
+      treeNode.partiallySelected = others.some((e) => isUnder(e.UName, treeNode.UName));
+      if (treeNode.partiallySelected) treeNode.selected = false;
       return;
     }
 
@@ -246,7 +248,7 @@ export async function useFilterTreeDataSource(element: {
           deselectedItems.value = deselectedItems.value.filter(
             (item) => item.UName !== treeNode.UName
           );
-        } else {
+        } else if (!selectedItems.value.some((item) => item.UName === treeNode.UName)) {
           selectedItems.value = [
             ...selectedItems.value,
             { UName: treeNode.UName, ...treeNode, timestamp: Date.now() },
@@ -270,7 +272,7 @@ export async function useFilterTreeDataSource(element: {
           selectedItems.value = selectedItems.value.filter(
             (item) => item.UName !== treeNode.UName
           );
-        } else {
+        } else if (!deselectedItems.value.some((item) => item.UName === treeNode.UName)) {
           deselectedItems.value = [
             ...deselectedItems.value,
             { UName: treeNode.UName, ...treeNode, timestamp: Date.now() },
@@ -299,7 +301,7 @@ export async function useFilterTreeDataSource(element: {
       if (treeNode.selected || treeNode.partiallySelected) hasSelection = true;
     });
 
-    if (rootNodeSelectedCount === tree.value.length) {
+    if (tree.value.length && rootNodeSelectedCount === tree.value.length) {
       selectedItems.value = [];
       selectAll.value = true;
     }
@@ -333,37 +335,33 @@ export async function useFilterTreeDataSource(element: {
     runCalculations();
   };
 
-  const changeSelection = (node: any) => {
-    const unique_name = node.UName;
-    if (node.selected) {
-      const isSelected = selectedItems.value.find(
-        (e) => e.UName === unique_name
-      );
-      if (isSelected) {
-        selectedItems.value = selectedItems.value.filter(
-          (e) => e.UName !== unique_name
-        );
-      } else {
-        deselectedItems.value = [
-          ...deselectedItems.value,
-          { UName: unique_name, ...node, timestamp: Date.now() },
-        ];
-      }
-    } else {
-      const isDeselected = deselectedItems.value.find(
-        (e) => e.UName === unique_name
-      );
-      if (isDeselected) {
-        deselectedItems.value = deselectedItems.value.filter(
-          (e) => e.UName !== unique_name
-        );
-      } else {
-        selectedItems.value = [
-          ...selectedItems.value,
-          { UName: unique_name, ...node, timestamp: Date.now() },
-        ];
-      }
+  /* Whether a member is chosen by what the nearest one above it says. */
+  const isChosen = (name: string) => {
+    const among = (items: SelectionItem[], at: string) => items.some((e) => e.UName === at);
+    const seen = new Set<string>();
+    for (let at: string | undefined = name; at && !seen.has(at); at = parents.get(at)) {
+      if (among(deselectedItems.value, at)) return false;
+      if (among(selectedItems.value, at)) return true;
+      seen.add(at);
     }
+    return selectAll.value;
+  };
+
+  /*
+   * A tick is about the member and all under it: what was said there before
+   * goes. Left in, a member stood beside its own parent and was counted
+   * twice. A member ticked in part is ticked whole.
+   */
+  const changeSelection = (node: any) => {
+    const name = node.UName;
+    const wanted = !node.selected;
+    const apart = (items: SelectionItem[]) => items.filter((e) => e.UName !== name && !isUnder(e.UName, name));
+    selectedItems.value = apart(selectedItems.value);
+    deselectedItems.value = apart(deselectedItems.value);
+    if (isChosen(name) === wanted) return;
+
+    const items = wanted ? selectedItems : deselectedItems;
+    items.value = [...items.value, { UName: name, ...node, timestamp: Date.now() }];
   };
 
   const setSelectAll = () => {
@@ -381,5 +379,6 @@ export async function useFilterTreeDataSource(element: {
     selectedItems,
     changeSelection,
     setSelectAll,
+    learn,
   };
 }

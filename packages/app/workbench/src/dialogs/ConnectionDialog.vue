@@ -35,17 +35,13 @@ const preset = ref<string | undefined>(undefined)
 const config = reactive({
   url: '',
   catalogName: '',
+  /** The cube the server opens on; the first it lists where none is named. */
+  cubeName: '',
   security: 'None' as 'None' | 'Basic',
   user: '',
   password: '',
   timeout: 60 as number | string,
 })
-/*
- * The cube a server opens on. The board's form has no field for it - a
- * dashboard picks its cube elsewhere - so the field is the workbench's
- * own, and an edited server shows the cube it was stored with.
- */
-const cube = ref('')
 const busy = ref(false)
 /** Why the server could not be added, as it said. */
 const failure = ref<string | null>(null)
@@ -65,7 +61,7 @@ watch(open, isOpen => {
   config.user = source?.user ?? ''
   config.password = source?.password ?? ''
   config.timeout = source?.timeout ?? 60
-  cube.value = source?.cube ?? ''
+  config.cubeName = source?.cube ?? ''
 })
 
 watch(preset, uid => {
@@ -77,24 +73,8 @@ watch(preset, uid => {
   config.security = chosen.security
   config.user = chosen.user ?? ''
   config.password = ''
-  cube.value = chosen.cube
+  config.cubeName = chosen.cube
 })
-
-/*
- * The cubes to choose from: what the server listed for this catalogue when
- * it is the one open, and always the stored cube, so the field does not
- * show empty for a server that has one.
- */
-const cubeOptions = computed(() => {
-  const listed =
-    props.editing && wb.activeId.value === props.editing.uid && wb.catalog.value === config.catalogName
-      ? wb.cubes.value.map(row => String(row.CUBE_NAME))
-      : []
-  const names = cube.value && !listed.includes(cube.value) ? [cube.value, ...listed] : listed
-  return names.map(name => ({ uid: name, name }))
-})
-/* Typed in while the server has listed nothing to choose from. */
-const cubeListed = computed(() => cubeOptions.value.some(option => option.uid !== cube.value))
 
 const valid = computed(() => !!config.url.trim())
 
@@ -107,7 +87,7 @@ async function save() {
       name: name.value.trim() || config.url,
       url: config.url.trim(),
       catalog: config.catalogName,
-      cube: cube.value.trim(),
+      cube: config.cubeName.trim(),
       security: config.security,
       user: config.user,
       password: config.password,
@@ -145,16 +125,10 @@ function remove() {
       />
       <DInput v-model="name" :label="t('Connect.name')" :placeholder="config.url" />
       <component :is="Settings" v-if="Settings" :config="config" />
-      <DInput v-else v-model="config.url" label="URL" />
-      <DSelect
-        v-if="cubeListed"
-        v-model="cube"
-        :label="t('Connect.cube')"
-        :options="cubeOptions"
-        :placeholder="t('Connect.cubeFirst')"
-        clearable
-      />
-      <DInput v-else v-model="cube" :label="t('Connect.cube')" :placeholder="t('Connect.cubeFirst')" />
+      <template v-else>
+        <DInput v-model="config.url" label="URL" />
+        <DInput v-model="config.cubeName" :label="t('Connect.cube')" :placeholder="t('Connect.cubeFirst')" />
+      </template>
       <p class="connect__hint">{{ t('Connect.hint') }}</p>
       <p v-if="failure" class="connect__error" role="alert">{{ failure }}</p>
     </form>

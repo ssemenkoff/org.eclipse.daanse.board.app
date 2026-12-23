@@ -210,11 +210,11 @@ describe('statements built around a SELECT', () => {
     const drill = statement as {
       maxRows: number
       firstRowSet: number
-      returns: string[]
+      returns: { $cstNode?: { text: string } }[]
     }
     expect(drill.maxRows).toBe(100)
     expect(drill.firstRowSet).toBe(2)
-    expect(drill.returns).toEqual(['[Date].[Year]', '[Product].[Name]'])
+    expect(drill.returns.map(column => column.$cstNode?.text)).toEqual(['[Date].[Year]', '[Product].[Name]'])
   })
 
   test('DRILLTHROUGH with none of them', async () => {

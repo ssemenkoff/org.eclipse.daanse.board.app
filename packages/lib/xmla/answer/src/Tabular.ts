@@ -63,6 +63,25 @@ export function columnsOf(rows: Record<string, unknown>[]): string[] {
   return [...seen]
 }
 
+/**
+ * The columns of an answer to a statement, one it names among them even
+ * where no row has a value: the server leaves empty values out of the rows
+ * and lists the column in the schema it sends along.
+ */
+export function tabularColumns(response: LegacyNode, rows: Record<string, unknown>[], statement: string): string[] {
+  const body = response?.Body
+  const result = (body?.ExecuteResponse ?? body?.DiscoverResponse)?.return
+  const root = Array.isArray(result) ? result[0]?.root : result?.root
+  const list = (value: LegacyNode): LegacyNode[] => (Array.isArray(value) ? value : value ? [value] : [])
+  const row = list(root?.schema?.complexType).find(type => type?.__attrs?.name === 'row')
+  const present = columnsOf(rows)
+  const named = new Set((statement.match(/\[(?:[^\]]|\]\])*\]|\w+/g) ?? []).map(word => word.replace(/^\[|\]$/g, '').toLowerCase()))
+  const declared = list(row?.sequence?.element)
+    .map(element => String(element?.__attrs?.name ?? ''))
+    .filter(name => name && (present.includes(name) || named.has(decodeXmlName(name).toLowerCase())))
+  return [...declared, ...present.filter(name => !declared.includes(name))]
+}
+
 /** Rows as CSV, objects inside written as JSON - an empty one, an empty element, as nothing. */
 export function rowsToCsv(rows: Record<string, unknown>[], columns = columnsOf(rows)): string {
   const cell = (value: unknown) => {

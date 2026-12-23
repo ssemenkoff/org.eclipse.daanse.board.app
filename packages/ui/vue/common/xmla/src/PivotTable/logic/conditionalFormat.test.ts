@@ -63,9 +63,10 @@ describe('compileConditionalFormats', () => {
       [rule('colorScale', { minColor: '#000000', maxColor: '#ff8000' })],
       cells,
     )
-    expect(evaluate(1)).toEqual({ backgroundColor: '#000000' })
-    expect(evaluate(9)).toEqual({ backgroundColor: '#ff8000' })
-    expect(evaluate(5)).toEqual({ backgroundColor: '#804000' })
+    expect(evaluate(1)).toEqual({ backgroundColor: '#000000', textColor: '#ffffff' })
+    // Dark text on the bright end, whatever the theme's own is.
+    expect(evaluate(9)).toEqual({ backgroundColor: '#ff8000', textColor: '#1a1a1a' })
+    expect(evaluate(5)).toEqual({ backgroundColor: '#804000', textColor: '#ffffff' })
   })
 
   it('colorScale is skipped for a flat table so later rules apply', () => {
@@ -122,5 +123,11 @@ describe('interpolateColor', () => {
   it('blends each channel', () => {
     expect(interpolateColor('#000000', '#ffffff', 0.5)).toBe('#808080')
     expect(interpolateColor('#102030', '#102030', 0.3)).toBe('#102030')
+  })
+
+  it('takes a colour however it is written', () => {
+    expect(interpolateColor('#00f', 'rgb(255, 0, 0)', 0)).toBe('#0000ff')
+    expect(interpolateColor('#00f', 'rgb(255, 0, 0)', 1)).toBe('#ff0000')
+    expect(interpolateColor('white', '#00f', 0.25)).toBe('color-mix(in srgb, #00f 25%, white)')
   })
 })

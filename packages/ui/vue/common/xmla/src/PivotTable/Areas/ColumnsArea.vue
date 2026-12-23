@@ -27,7 +27,7 @@ const props = defineProps<{
   // height of each hierarchy position
   memberHeights: number[];
   height: number;
-  expanded: Set<string>;
+  expanded: Set<string> | null;
   levelStyles: Map<number, LevelStyle>;
 }>();
 

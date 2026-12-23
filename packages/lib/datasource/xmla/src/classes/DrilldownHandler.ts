@@ -26,19 +26,29 @@ export class DrilldownHandler {
     this.connection = connection
 
     if (state) {
-      this.rowsDrilldownMembers = state.rowsDrilldownMembers || []
-      this.rowsExpandedMembers = state.rowsExpandedMembers || []
-      this.columnsDrilldownMembers = state.columnsDrilldownMembers || []
-      this.columnsExpandedMembers = state.columnsExpandedMembers || []
+      this.restore(state)
     }
+  }
+
+  /*
+   * Lists of its own, here and in what it hands out: they are changed in
+   * place. The configuration's were taken as they were, and a member that
+   * somebody opened while looking at a board was saved with it - or not,
+   * where the configuration had none to begin with.
+   */
+  public restore(state: any) {
+    this.rowsDrilldownMembers = [...(state.rowsDrilldownMembers ?? [])]
+    this.rowsExpandedMembers = [...(state.rowsExpandedMembers ?? [])]
+    this.columnsDrilldownMembers = [...(state.columnsDrilldownMembers ?? [])]
+    this.columnsExpandedMembers = [...(state.columnsExpandedMembers ?? [])]
   }
 
   public getDrilldownState() {
     return {
-      rowsExpandedMembers: this.rowsExpandedMembers,
-      rowsDrilldownMembers: this.rowsDrilldownMembers,
-      columnsExpandedMembers: this.columnsExpandedMembers,
-      columnsDrilldownMembers: this.columnsDrilldownMembers,
+      rowsExpandedMembers: [...this.rowsExpandedMembers],
+      rowsDrilldownMembers: [...this.rowsDrilldownMembers],
+      columnsExpandedMembers: [...this.columnsExpandedMembers],
+      columnsDrilldownMembers: [...this.columnsDrilldownMembers],
     }
   }
 

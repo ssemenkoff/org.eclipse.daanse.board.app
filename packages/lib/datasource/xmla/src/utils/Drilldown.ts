@@ -12,7 +12,33 @@
  **********************************************************************/
 
 import { filterKey, stableId } from './helpers'
-import { filterMembers } from './filterMembers'
+import { filterMembers, isFiltering } from './filterMembers'
+
+/**
+ * The members shown of a hierarchy, their totals adding up what is shown.
+ *
+ * Not where a member has a value of its own beside its children's, as a
+ * manager in a parent-child hierarchy has a salary: VisualTotals adds up
+ * the children alone, on Mondrian and on Analysis Services, and everybody
+ * above lost theirs. There the totals stay the cube's.
+ */
+export function shownSet(hierarchy: any, members: string): string {
+  const shown = `Distinct(Hierarchize(${members}))`
+  return isParentChild(hierarchy) ? shown : `VisualTotals(${shown})`
+}
+
+/** Mondrian says it in a column of its own, Analysis Services by a structure that is not balanced (2). */
+function isParentChild(hierarchy: any): boolean {
+  const { PARENT_CHILD, STRUCTURE } = hierarchy?.originalItem ?? {}
+  return String(PARENT_CHILD) === 'true' || String(STRUCTURE) === '2'
+}
+
+/* A member drilled into, with what is above and below it - as far as the filter of its hierarchy lets it through. */
+function shownUnder(hierarchy: any, member: string): string {
+  const members = `{Ascendants(${member}), Descendants(${member})}`
+  if (!isFiltering(hierarchy?.filters)) return members
+  return `Intersect(${members}, {${filterMembers(hierarchy.filters, hierarchy.originalItem.HIERARCHY_UNIQUE_NAME)}})`
+}
 
 export async function getRowsDrilldownRequestString(
   hierarchy: any,
@@ -24,7 +50,7 @@ export async function getRowsDrilldownRequestString(
 
   if (rowsDrilldownMember) {
     const uid = stableId('rows', rowsDrilldownMember.UName)
-    const setSection = `SET [Row_Dim_${uid}] AS 'VisualTotals(Distinct(Hierarchize({Ascendants(${rowsDrilldownMember.UName}), Descendants(${rowsDrilldownMember.UName})})))'`
+    const setSection = `SET [Row_Dim_${uid}] AS '${shownSet(hierarchy, shownUnder(hierarchy, rowsDrilldownMember.UName))}'`
 
     const rowsMemberLevel = metadataLevels.find(
       e => e.LEVEL_UNIQUE_NAME === rowsDrilldownMember.LName,
@@ -39,7 +65,9 @@ export async function getRowsDrilldownRequestString(
 
     let hierarchizeString = ''
 
-    for (let i = 0; i < rowsLevels.length; i++) {
+    // All levels below the top are one here: opened level by level, nobody's reports were among them.
+    if (isParentChild(hierarchy)) hierarchizeString = `{Ascendants(${rowsDrilldownMember.UName}), ${rowsDrilldownMember.UName}.Children}`
+    else for (let i = 0; i < rowsLevels.length; i++) {
       if (!hierarchizeString.length) {
         hierarchizeString = `
         DrilldownLevel({
@@ -90,7 +118,7 @@ export async function getRowsDrilldownRequestString(
       select: hierarchizeString,
     }
   } else {
-    if (!hierarchy.filters?.enabled) {
+    if (!isFiltering(hierarchy.filters)) {
       let hierarchizeString = ''
 
       const rowsRootLevel = metadataLevels.find(e => {
@@ -162,9 +190,11 @@ export async function getRowsDrilldownRequestString(
         else levels[levelNum] = [element]
       })
 
-      if (levels.length) {
-        for (let i = 0; i < levels.length; i++) {
-          const joinedMembers = levels[i].map(e => e.UName).join(',')
+      // A collapsed level leaves a gap above the ones that stay expanded under it.
+      const expandedLevels = levels.filter(Boolean)
+      if (expandedLevels.length) {
+        for (let i = 0; i < expandedLevels.length; i++) {
+          const joinedMembers = expandedLevels[i].map(e => e.UName).join(',')
           if (i === 0) {
             selectSection = `DrilldownMember({{${rootLevel.LEVEL_UNIQUE_NAME}.members}}, {${joinedMembers}})`
           } else {
@@ -174,14 +204,14 @@ export async function getRowsDrilldownRequestString(
 
         selectSection = `Intersect(AddCalculatedMembers(${selectSection}), ${filterSetName})`
       } else {
-        selectSection = `Intersect(AddCalculatedMembers({${rootLevel.LEVEL_UNIQUE_NAME}.members}), ${filterSetName}))`
+        selectSection = `Intersect(AddCalculatedMembers({${rootLevel.LEVEL_UNIQUE_NAME}.members}), ${filterSetName})`
       }
 
       selectSection = `Hierarchize(${selectSection})`
       const members = filterMembers(filter, hierarchy.originalItem.HIERARCHY_UNIQUE_NAME)
 
       return {
-        with: `SET ${filterSetName} AS 'VisualTotals(Distinct(Hierarchize(${members})))' `,
+        with: `SET ${filterSetName} AS '${shownSet(hierarchy, members)}' `,
         select: selectSection,
       }
     }
@@ -198,7 +228,7 @@ export async function getColsDrilldownRequestString(
 
   if (columnsDrilldownMember) {
     const uid = stableId('columns', columnsDrilldownMember.UName)
-    const setSection = `SET [Col_Dim_${uid}] AS 'VisualTotals(Distinct(Hierarchize({Ascendants(${columnsDrilldownMember.UName}), Descendants(${columnsDrilldownMember.UName})})))'`
+    const setSection = `SET [Col_Dim_${uid}] AS '${shownSet(hierarchy, shownUnder(hierarchy, columnsDrilldownMember.UName))}'`
 
     const colsMemberLevel = metadataLevels.find(
       e => e.LEVEL_UNIQUE_NAME === columnsDrilldownMember.LName,
@@ -212,7 +242,8 @@ export async function getColsDrilldownRequestString(
     })
 
     let hierarchizeString = ''
-    for (let i = 0; i < colsLevels.length; i++) {
+    if (isParentChild(hierarchy)) hierarchizeString = `{Ascendants(${columnsDrilldownMember.UName}), ${columnsDrilldownMember.UName}.Children}`
+    else for (let i = 0; i < colsLevels.length; i++) {
       if (!hierarchizeString.length) {
         hierarchizeString = `
         DrilldownLevel({
@@ -262,7 +293,7 @@ export async function getColsDrilldownRequestString(
       select: hierarchizeString,
     }
   } else {
-    if (!hierarchy.filters?.enabled) {
+    if (!isFiltering(hierarchy.filters)) {
       let hierarchizeString = ''
 
       const colsRootLevel = metadataLevels.find(e => {
@@ -336,9 +367,11 @@ export async function getColsDrilldownRequestString(
         else levels[levelNum] = [element]
       })
 
-      if (levels.length) {
-        for (let i = 0; i < levels.length; i++) {
-          const joinedMembers = levels[i].map(e => e.UName).join(',')
+      // A collapsed level leaves a gap above the ones that stay expanded under it.
+      const expandedLevels = levels.filter(Boolean)
+      if (expandedLevels.length) {
+        for (let i = 0; i < expandedLevels.length; i++) {
+          const joinedMembers = expandedLevels[i].map(e => e.UName).join(',')
           if (i === 0) {
             selectSection = `DrilldownMember({{${rootLevel.LEVEL_UNIQUE_NAME}.members}}, {${joinedMembers}})`
           } else {
@@ -348,14 +381,14 @@ export async function getColsDrilldownRequestString(
 
         selectSection = `Intersect(AddCalculatedMembers(${selectSection}), ${filterSetName})`
       } else {
-        selectSection = `Intersect(AddCalculatedMembers({${rootLevel.LEVEL_UNIQUE_NAME}.members}), ${filterSetName}))`
+        selectSection = `Intersect(AddCalculatedMembers({${rootLevel.LEVEL_UNIQUE_NAME}.members}), ${filterSetName})`
       }
 
       selectSection = `Hierarchize(${selectSection})`
       const members = filterMembers(filter, hierarchy.originalItem.HIERARCHY_UNIQUE_NAME)
 
       return {
-        with: `SET ${filterSetName} AS 'VisualTotals(Distinct(Hierarchize(${members})))' `,
+        with: `SET ${filterSetName} AS '${shownSet(hierarchy, members)}' `,
         select: selectSection,
       }
     }

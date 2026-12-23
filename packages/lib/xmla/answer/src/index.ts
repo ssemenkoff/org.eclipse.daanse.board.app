@@ -22,6 +22,7 @@ export * from './Cellset'
 export * from './Tabular'
 export { pivotSlice, type PivotSliceParams } from './PivotSlice'
 export { parseMdxRequest, parseRequestToTable } from './MdxRequestHelper'
+export { drillthroughStatement, type DrillthroughOptions } from './drillthrough'
 export { optionalArrayToArray } from './array'
 export { toLegacyEnvelope, toLegacyRecord } from './legacyEnvelope'
 export {

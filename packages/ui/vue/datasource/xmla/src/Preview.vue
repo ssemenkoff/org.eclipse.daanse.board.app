@@ -97,7 +97,13 @@ const updateData = async () => {
   }
   if (update !== latestUpdate) return;
   data.value = req;
-  queryError.value = '';
+  queryError.value = req?.refused ?? '';
+  // What the server refused to open is closed again; the source is saved as it is shown.
+  if (req?.refused) {
+    const { fixed: _fixed, ...opened } = req.tableState;
+    drilldownState.value = opened;
+    emit('updateConfig', { ...props.dataSource.config, drilldownState: opened });
+  }
   // The editor shows what the designer built - unless what it shows is what runs.
   if (!useMdx.value) {
     const generated = await store.getMdxRequest();
@@ -353,7 +359,8 @@ watch(metadata, () => {
             @onRollbackTransaction="onRollbackTransaction"
             :cubeName="tempStore?.getCubeName ? tempStore.getCubeName() : ''"
             :rowsExpandedMembers="tableData.tableState?.rowsExpandedMembers"
-            :columnsExpandedMembers="tableData.tableState?.columnsExpandedMembers" />
+            :columnsExpandedMembers="tableData.tableState?.columnsExpandedMembers"
+            :fixed="tableData.tableState?.fixed" />
         </div>
       </div>
     </div>

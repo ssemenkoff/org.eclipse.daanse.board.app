@@ -28,7 +28,6 @@ import type { XMLARequestParams } from './XMLARequestParams.js';
 export interface IXmlaStoreConfiguration extends IBaseConnectionConfiguration {
   connection?: string;
   requestParams?: XMLARequestParams;
-  useVisualEditor?: boolean;
   mdx?: string;
   drilldownState?: unknown;
   pollingInterval?: number;

@@ -11,7 +11,7 @@
  *   Smart City Jena
  **********************************************************************/
 
-import { LSPClient } from '@codemirror/lsp-client'
+import { LSPClient, serverDiagnostics } from '@codemirror/lsp-client'
 import type { LanguageDescriptor } from 'org.eclipse.daanse.board.app.lib.api.lsp'
 import { workerTransport } from './worker-transport.js'
 
@@ -35,9 +35,11 @@ export function startLanguageClient(
      * No editor extensions on the client: each editor installs
      * languageServerSupport() itself. Given here as well, the client put a
      * second set into every editor - two hover requests per hover, every
-     * keyword twice in the completion list.
+     * keyword twice in the completion list. The diagnostics are no part of
+     * that support: without them the client dropped what the server
+     * published, and the list of problems stayed empty.
      */
-    const client = new LSPClient({ rootUri: 'file:///workspace' }).connect(
+    const client = new LSPClient({ rootUri: 'file:///workspace', extensions: [serverDiagnostics()] }).connect(
       workerTransport(worker),
     )
     clients.set(language.id, client)

@@ -66,7 +66,7 @@ EPackageRegistry.INSTANCE.registerPackage(ComposablesPackage.eINSTANCE)
 
 export { ComposablesPackage }
 export { useDatasourceRepository, useTemporaryStore, useVariableRepository, useGlobalVariables, usePromisifiedModal, useGlobalLoading, VariableWrapper,VARIABLEWRAPPER,VariableComplexStringWrapper,VARIABLECOMPLEXSTRINGWRAPPER, WrapperTypes, plainSettings, adopt, asModel, ensureWrappers, isModelled, useEObject, useEList, useFeature, useBoard}
-export { useHistory, useCurrentHistory, type History } from './useHistory'
+export { useHistory, unrecorded, useCurrentHistory, type History, type Outside } from './useHistory'
 
 /*
  * What the .ecore models say about themselves - the field descriptions the

@@ -96,3 +96,149 @@ describe('switching the server', () => {
     expect(wb.catalog.value).toBe('AdventureWorks')
   })
 })
+
+/* The demo server, a preset: two catalogs, and answers that wait to be let go. */
+function demo() {
+  const built: string[] = []
+  const live = new Map<string, any>()
+  const held: (() => void)[] = []
+  let holding = false
+  const repository = {
+    registerConnection(uid: string, _type: string, config: { catalogName?: string; url: string }) {
+      built.push(String(config.catalogName))
+      live.set(uid, {
+        async getApi() {
+          return {
+            async discover(requestType: string, restrictions: Record<string, string>) {
+              if (holding) await new Promise<void>(resolve => held.push(resolve))
+              if (requestType === 'DBSCHEMA_CATALOGS') return [{ CATALOG_NAME: 'FoodMart' }, { CATALOG_NAME: 'OnTime' }]
+              if (requestType === 'MDSCHEMA_CUBES') return [{ CUBE_NAME: restrictions.CATALOG_NAME === 'OnTime' ? 'Flights' : 'Sales' }]
+              return []
+            },
+            async getMDX() {
+              return {}
+            },
+          }
+        },
+      })
+    },
+    removeConnection: (uid: string) => void live.delete(uid),
+    getConnection(uid: string) {
+      if (!live.has(uid)) throw new Error('not registered')
+      return live.get(uid)
+    },
+  }
+  const { registry, log } = services()
+  const own = { ...registry, getRequired: (id: unknown) => (id === CONNECTION_REPOSITORY ? repository : registry.getRequired(id)) }
+  return {
+    wb: createWorkbench(own as any, log as any),
+    built,
+    hold: () => (holding = true),
+    release() {
+      holding = false
+      for (const go of held.splice(0)) go()
+    },
+  }
+}
+
+describe('switching the catalog', () => {
+  it('builds the connection anew on the way back too, though a preset is never saved', async () => {
+    const { wb, built } = demo()
+    await wb.open('preset.emondrian.foodmart')
+    await wb.useCatalog('OnTime')
+    await wb.useCatalog('FoodMart')
+    expect(built.at(-1)).toBe('FoodMart')
+    expect(wb.cube.value).toBe('Sales')
+  })
+
+  it('leaves the later choice standing where the earlier one is answered after it', async () => {
+    const { wb, hold, release } = demo()
+    await wb.open('preset.emondrian.foodmart')
+    hold()
+    const first = wb.useCatalog('OnTime')
+    release()
+    const second = wb.useCatalog('FoodMart')
+    await Promise.all([first, second])
+    expect([wb.catalog.value, wb.cube.value]).toEqual(['FoodMart', 'Sales'])
+    expect(wb.connecting.value).toBe(false)
+  })
+
+  it('runs an entry of the history where it ran', async () => {
+    const { wb } = demo()
+    await wb.open('preset.emondrian.foodmart')
+    await wb.run(wb.activeTab.value, 'SELECT {} ON 0 FROM [Sales]')
+    await wb.useCatalog('OnTime')
+    await wb.runAgain(wb.history.value[0]!)
+    expect(wb.catalog.value).toBe('FoodMart')
+    expect(wb.activeTab.value!.result!.catalog).toBe('FoodMart')
+    expect(wb.history.value).toHaveLength(1)
+  })
+})
+
+describe('two tabs of the workbench', () => {
+  const theirs = { uid: 'theirs', name: 'Theirs', url: 'https://theirs.test/xmla', catalog: 'A', cube: 'B', security: 'None' }
+
+  /* What another tab does: it writes the storage, and this one hears of it. */
+  function elsewhere(key: string, change: (list: any[]) => any[]) {
+    const stored = `daanse.workbench.${key}`
+    localStorage.setItem(stored, JSON.stringify(change(JSON.parse(localStorage.getItem(stored) ?? '[]'))))
+    window.dispatchEvent(new StorageEvent('storage', { key: stored }))
+  }
+  const uids = () => JSON.parse(localStorage.getItem('daanse.workbench.connections')!).map((c: any) => c.uid)
+
+  it('keep the server the other one added when this one removes its own', async () => {
+    const { registry, log } = services()
+    const wb = createWorkbench(registry as any, log as any)
+    await wb.open('mondrian')
+    elsewhere('connections', list => [...list, theirs])
+    wb.removeConnection('ssas')
+    expect(uids().sort()).toEqual(['mondrian', 'theirs'])
+    wb.dispose()
+  })
+
+  it('do not bring back a server the other one removed, but keep the one open here', async () => {
+    const { registry, log } = services()
+    const wb = createWorkbench(registry as any, log as any)
+    await wb.open('mondrian')
+    elsewhere('connections', () => [])
+    expect(wb.active.value?.uid).toBe('mondrian')
+    expect(wb.connections.value.some(c => c.uid === 'ssas')).toBe(false)
+    wb.dispose()
+  })
+
+  it('share the history', async () => {
+    const { wb } = demo()
+    await wb.open('preset.emondrian.foodmart')
+    elsewhere('history', () => [{ mdx: 'SELECT 1', time: 1, outcome: 'ok' }])
+    await wb.run(wb.activeTab.value, 'SELECT {} ON 0 FROM [Sales]')
+    expect(JSON.parse(localStorage.getItem('daanse.workbench.history')!).map((e: any) => e.mdx)).toEqual(['SELECT {} ON 0 FROM [Sales]', 'SELECT 1'])
+    wb.dispose()
+  })
+})
+
+describe('what is asked of another catalog', () => {
+  it('names that catalog as the property too', async () => {
+    const { registry, log, sent } = services()
+    const wb = createWorkbench(registry as any, log as any)
+    await wb.open('mondrian')
+    await wb.discover('MDSCHEMA_CUBES', { CATALOG_NAME: 'Other' }).catch(() => undefined)
+    expect(sent.at(-1)!.catalog).toBe('Other')
+  })
+})
+
+describe('removing the server being opened', () => {
+  it('ends the opening, and its answer changes nothing', async () => {
+    const { registry, log } = services()
+    const wb = createWorkbench(registry as any, log as any)
+    const opening = wb.open('mondrian')
+    wb.removeConnection('mondrian')
+    expect(wb.connecting.value).toBe(false)
+    await opening
+    expect(wb.activeId.value).toBeNull()
+    expect(wb.catalog.value).toBe('')
+    expect(wb.cubes.value).toEqual([])
+    expect(wb.notice.value).toBeNull()
+    expect(uidsStored()).toEqual(['ssas'])
+  })
+  const uidsStored = () => JSON.parse(localStorage.getItem('daanse.workbench.connections')!).map((c: any) => c.uid)
+})

@@ -13,16 +13,22 @@
 
 import * as TreeViewItems from './TreeViewItems'
 
-export function getTreeViewNodes(storage: MetadataStorage) {
+/** What the folders the tree adds of itself are called; the rest has its caption from the server. */
+export interface FolderNames {
+  sets: string
+  dimensions: string
+}
+
+export function getTreeViewNodes(storage: MetadataStorage, names: FolderNames = { sets: 'Sets', dimensions: 'Dimensions' }) {
   const dimensions = getDimensions(storage);
   const measuresGroup = dimensions.find(d => d.isMeasureDimension);
 
   // A cube may have no measures dimension to show; the tree holds only what is there.
   const tree = [
-    getSets(storage),
+    { ...getSets(storage), caption: names.sets },
     ...(measuresGroup ? [measuresGroup] : []),
     {
-      caption: 'Dimensions',
+      caption: names.dimensions,
       id: 'dimensions_folder',
       expanded: true,
       type: TreeViewItems.TreeItemTypesEnum.DimensionFolder,

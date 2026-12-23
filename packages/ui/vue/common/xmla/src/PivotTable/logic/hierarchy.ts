@@ -86,12 +86,29 @@ export const continuesPrevious = (entries: AxisEntry[], i: number, j: number) =>
 
 export const childCount = (member: PivotMember) => Number(member.DisplayInfo) & MDDISPINFO_CHILD_COUNT
 
+/*
+ * Whether members below this one come next. In a ragged hierarchy the
+ * children on show name a parent that is hidden: Haifa's is a state of
+ * Israel nobody sees, and Israel could not be collapsed again.
+ */
+const deeperFollows = (entries: AxisEntry[], i: number, j: number, level: number) => {
+  for (let next = i + 1; next < entries.length; next++) {
+    if (continuesPrevious(entries, next, j)) continue
+    const [here, there] = [entries[i], entries[next]]
+    if (!Array.isArray(here) || !Array.isArray(there)) return false
+    for (let k = 0; k < j; k++) if (here[k]?.UName !== there[k]?.UName) return false
+    return Number(there[j]?.LNum) > level
+  }
+  return false
+}
+
 export const memberView = (
   entries: AxisEntry[],
   i: number,
   j: number,
   hierarchies: AxisHierarchies,
-  expanded: Set<string>,
+  /** The members expanded by hand; null where the statement is fixed and none can be. */
+  expanded: Set<string> | null,
   levelStyles: Map<number, LevelStyle>,
 ): MemberView | null => {
   const entry = entries[i]
@@ -103,8 +120,8 @@ export const memberView = (
   const level = member.LNum === undefined ? NaN : parseInt(String(member.LNum))
 
   let toggle: MemberToggle = null
-  if (!merged && childCount(member)) {
-    const childrenShown = i + 1 !== entries.length && hierarchies.parentNames[j]?.has(member.UName)
+  if (expanded && !merged && childCount(member)) {
+    const childrenShown = i + 1 !== entries.length && (hierarchies.parentNames[j]?.has(member.UName) || deeperFollows(entries, i, j, level))
     if (!childrenShown) toggle = 'expand'
     else if (expanded.has(member.UName)) toggle = 'collapse'
   }

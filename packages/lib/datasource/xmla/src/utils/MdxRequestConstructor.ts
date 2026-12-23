@@ -13,9 +13,10 @@
 import {
   getRowsDrilldownRequestString,
   getColsDrilldownRequestString,
+  shownSet,
 } from './Drilldown'
 import { filterKey, stableId } from './helpers'
-import { filterMembers } from './filterMembers'
+import { aggregatedMembers, filterMembers, isFiltering, type AxisFilter } from './filterMembers'
 
 /**
  * The rows and columns a query is sent with.
@@ -149,6 +150,17 @@ export async function getMdxRequest(
   }
 }
 
+/*
+ * What a crossing is tested for: the measures of the query. Left out, the
+ * server tests the cube's default measure, and a year with internet sales
+ * went missing because it had no reseller sales. Where the measures stand
+ * in the crossing themselves, each combination names its own.
+ */
+function nonEmptyBy(crossed: any[], measures: any[]): string {
+  if (!measures.length || crossed.some(e => e.type === 'Values')) return ''
+  return `,\n            {${measures.map(e => e.originalItem.MEASURE_UNIQUE_NAME).join(',')}}`
+}
+
 async function getColumnsRequest(
   columns: any,
   columnsDrilldownMembers: any[],
@@ -201,7 +213,7 @@ async function getColumnsRequest(
             CrossJoin(
               ${columnsSelect},
               ${columnsRequest.select}
-            )
+            )${nonEmptyBy(columns.slice(0, i + 1), measures)}
           )`
       }
     }
@@ -318,7 +330,7 @@ async function getRowsRequest(
             CrossJoin(
               ${rowsSelect},
               ${rowsRequest.select}
-            )
+            )${nonEmptyBy(rows.slice(0, i + 1), measures)}
           )`
       }
     }
@@ -393,7 +405,20 @@ async function getSingleRowRequest(
  * geometry there.
  */
 function shownProperties<T>(properties: T[], shown: boolean | undefined): T[] {
-  return shown === false ? [] : properties
+  return shown === false ? [] : properties.filter(isMemberProperty)
+}
+
+/*
+ * MDPROP_MEMBER and MDPROP_SYSTEM, bits of PROPERTY_TYPE. Analysis Services
+ * lists the system's own properties beside the members' - KEY0, TRAN0, both
+ * bits set - and refuses a statement that names those.
+ */
+const MEMBER_PROPERTY = 1
+const SYSTEM_PROPERTY = 4
+
+function isMemberProperty(property: unknown): boolean {
+  const type = (property as { PROPERTY_TYPE?: string | number })?.PROPERTY_TYPE
+  return type === undefined || type === null || type === '' || (Number(type) & (MEMBER_PROPERTY | SYSTEM_PROPERTY)) === MEMBER_PROPERTY
 }
 
 /**
@@ -406,7 +431,7 @@ function shownProperties<T>(properties: T[], shown: boolean | undefined): T[] {
 export interface NavigationItem {
   type?: string
   originalItem: { HIERARCHY_UNIQUE_NAME: string }
-  filters?: unknown
+  filters?: AxisFilter & { enabled?: boolean }
 }
 
 interface LevelRow {
@@ -421,13 +446,27 @@ async function getNavigationAxisRequest(items: NavigationItem[], levels: LevelRo
   let withPart = ''
   for (const e of items) {
     if (e.type === 'Values') continue
-    const filtered = await getAxisFilterRequest(e, levels)
-    const single = filtered ?? { select: getNavigationDefaultSet(e, levels), with: '' }
+    const single = navigationSet(e, levels)
     if (!single.select) continue
     withPart += single.with
     select = select ? `CrossJoin(${select}, ${single.select})` : single.select
   }
   return { select, with: withPart }
+}
+
+/* Every level stays there to choose from; the filter only takes members out. */
+function navigationSet(e: NavigationItem, levels: LevelRow[]) {
+  const select = getNavigationDefaultSet(e, levels)
+  const filter = e.filters
+  if (!select || !filter || !isFiltering(filter) || (filter.selectAll && !filter.deselectedItems?.length)) {
+    return { select, with: '' }
+  }
+  const hierarchy = e.originalItem.HIERARCHY_UNIQUE_NAME
+  const name = `[FILTER_${stableId('page', hierarchy, filterKey(filter))}]`
+  return {
+    with: `SET ${name} AS 'VisualTotals(Distinct(Hierarchize(${filterMembers(filter, hierarchy)})))' `,
+    select: `Hierarchize(Intersect(${select}, ${name}))`,
+  }
 }
 
 function getNavigationDefaultSet(e: NavigationItem, levels: LevelRow[]): string {
@@ -623,18 +662,17 @@ function getFiltersRequest(filters: any[]) {
     if (!filter?.enabled) return
 
     if (filter.multipleChoise) {
-      const uid = stableId('where', filter.originalItem.DIMENSION_UNIQUE_NAME, filterKey(filter))
-      const filterSetName = `${filter.originalItem.DIMENSION_UNIQUE_NAME}.[FILTER_${uid}]`
-
-      const selectedItems = filter.selectedItems
-        .map((e: any) => e.UName)
-        .join(',')
-      withSection += ` MEMBER ${filterSetName} AS 'Aggregate({${selectedItems}})'`
+      const hierarchy = filter.originalItem.HIERARCHY_UNIQUE_NAME ?? filter.originalItem.DIMENSION_UNIQUE_NAME
+      const members = aggregatedMembers(filter, hierarchy)
+      if (!members) return
+      const uid = stableId('where', hierarchy, filterKey(filter))
+      // Of the hierarchy: a dimension of several has no member of its own.
+      const filterMember = `${hierarchy}.[FILTER_${uid}]`
+      withSection += ` MEMBER ${filterMember} AS 'Aggregate({${members.replace(/'/g, "''")}})'`
 
       if (whereSection.length) whereSection += ','
-      whereSection += filterSetName
-      // TODO
-    } else {
+      whereSection += filterMember
+    } else if (filter.selectedItem?.UName) {
       if (whereSection.length) whereSection += ','
       whereSection += filter.selectedItem.UName
     }
@@ -648,7 +686,7 @@ function getFiltersRequest(filters: any[]) {
 
 async function getAxisFilterRequest(e: any, levels: any[]) {
   const filter = e.filters
-  if (!filter?.enabled) return null
+  if (!isFiltering(filter)) return null
 
   const rootLevel = levels.find(
     l =>
@@ -671,7 +709,7 @@ async function getAxisFilterRequest(e: any, levels: any[]) {
   const members = filterMembers(filter, e.originalItem.HIERARCHY_UNIQUE_NAME)
 
   return {
-    with: `SET ${filterSetName} AS 'VisualTotals(Distinct(Hierarchize(${members})))' `,
+    with: `SET ${filterSetName} AS '${shownSet(e, members)}' `,
     select: `Hierarchize(Intersect(AddCalculatedMembers({${rootLevel.LEVEL_UNIQUE_NAME}.members}), ${filterSetName}))`,
   }
 }

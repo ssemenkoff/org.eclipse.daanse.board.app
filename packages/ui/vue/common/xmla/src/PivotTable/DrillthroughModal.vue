@@ -15,7 +15,7 @@ Contributors:
 import { ref, computed, inject } from "vue";
 import { DModal, DTable, DButton } from "org.eclipse.daanse.board.app.ui.vue.controls";
 import { useTranslation } from "org.eclipse.daanse.board.app.ui.vue.composables";
-import { columnLabel, tabularRows } from "org.eclipse.daanse.board.app.lib.datasource.xmla";
+import { columnLabel, drillthroughStatement, tabularColumns, tabularRows } from "org.eclipse.daanse.board.app.lib.datasource.xmla";
 
 const { t } = useTranslation("xmla");
 
@@ -28,20 +28,19 @@ const props = defineProps<{
 const isOpened = ref(false);
 const generatedMdx = ref("");
 const drillthroughItems = ref<any[]>([]);
+/* All the server names, not those of the first row: a row leaves out what it has no value for. */
+const columns = ref<string[]>([]);
 const isDrillthroughLoading = ref(false);
 const failed = ref(false);
 
 const tableColumns = computed(() => {
     if (drillthroughItems.value.length === 0) return [];
-    return Object.keys(drillthroughItems.value[0]).map(key => ({
-        key,
-        label: columnLabel(key),
-    }));
+    return columns.value.map(key => ({ key, label: columnLabel(key) }));
 });
 
 const datasource = inject<any>('datasource');
 
-const open = async (cell: any, pivotData: any) => {
+const open = async (cell: any, pivotData: any, sliceMembers: string[] = []) => {
     if (!pivotData || !cell) return;
 
     const rowOffset = props.propertiesRows?.length || 0;
@@ -50,17 +49,7 @@ const open = async (cell: any, pivotData: any) => {
     const rowTuple = pivotData.rows?.[cell.j - rowOffset] || [];
     const colTuple = pivotData.columns?.[cell.i - colOffset] || [];
 
-    const uNames = [...rowTuple, ...colTuple].map((m: any) => m.UName).filter(Boolean);
-
-    // Without a measure on the axes - one in the WHERE clause, say - the cube's default measure answers.
-    const clickedMeasure = uNames.find(u => u.startsWith('[Measures].'));
-    const slicerMembers = uNames.filter(u => !u.startsWith('[Measures].'));
-
-    const cube = props.cubeName.startsWith('[') ? props.cubeName : `[${props.cubeName}]`;
-    const selectClause = clickedMeasure ? `{ ${clickedMeasure} } ON 0 ` : '';
-    const whereClause = slicerMembers.length > 0 ? ` WHERE ( ${slicerMembers.join(', ')} )` : '';
-
-    generatedMdx.value = `DRILLTHROUGH MAXROWS 100 SELECT ${selectClause}FROM ${cube}${whereClause}`;
+    const members = [...[...rowTuple, ...colTuple].map((m: any) => m.UName).filter(Boolean), ...sliceMembers];
 
     isOpened.value = true;
     isDrillthroughLoading.value = true;
@@ -72,6 +61,13 @@ const open = async (cell: any, pivotData: any) => {
         if (!ds) {
             throw new Error("Active datasource is not available in this context.");
         }
+
+        generatedMdx.value = drillthroughStatement({
+            // The one that ran: what the cell on screen came from.
+            statement: ds.queryDetails?.()[0]?.statement ?? '',
+            members,
+            cube: props.cubeName,
+        });
 
         const connection = ds.getConnection ? ds.getConnection() : null;
         if (!connection) {
@@ -85,7 +81,9 @@ const open = async (cell: any, pivotData: any) => {
 
         const rawResponse = await api.getDrillthroughMDX(generatedMdx.value);
 
-        drillthroughItems.value = tabularRows(rawResponse);
+        const rows = tabularRows(rawResponse);
+        columns.value = tabularColumns(rawResponse, rows, generatedMdx.value);
+        drillthroughItems.value = rows;
     } catch (err: any) {
         console.error("Drillthrough fetch error:", err);
         failed.value = true;

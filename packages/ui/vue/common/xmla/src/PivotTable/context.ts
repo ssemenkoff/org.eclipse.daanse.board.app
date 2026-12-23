@@ -37,10 +37,6 @@ export type MenuTarget =
 export type MenuAction =
   | 'drilldown'
   | 'drillup'
-  | 'openMemberProperties'
-  | 'showMemberProperties'
-  | 'hideMemberProperties'
-  | 'openCellProperties'
   | 'drillthrough'
 
 // What the areas ask PivotTable to do

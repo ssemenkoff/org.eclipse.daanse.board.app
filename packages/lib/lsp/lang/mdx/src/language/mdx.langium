@@ -68,7 +68,12 @@ SelectStatement:
     (star?='*' | (axes+=AxisClause (',' axes+=AxisClause)*))?
     'FROM' from=SubcubeClause
     ('WHERE' slicer=Expression)?
+    // A DMV's: SELECT ... FROM $SYSTEM.<rowset> ORDER BY <column>.
+    ('ORDER' 'BY' orders+=SortItem (',' orders+=SortItem)*)?
     (cellProperties=CellPropertyList)?;
+
+SortItem:
+    column=MemberPath (descending?='DESC' | 'ASC')?;
 
 // `ON <axis>` is optional here and required by validation for a cube: a DMV
 // (SELECT CUBE_NAME, CATALOG_NAME FROM $SYSTEM.MDSCHEMA_CUBES) lists
@@ -76,6 +81,7 @@ SelectStatement:
 AxisClause:
     (nonEmpty?='NON' 'EMPTY')?
     set=Expression
+    ('HAVING' having=Expression)?
     (dimensionProperties=DimensionPropertyList)?
     ('ON' target=AxisTarget)?;
 
@@ -108,7 +114,8 @@ DrillthroughStatement:
     ('MAXROWS' maxRows=NUMBER)?
     ('FIRSTROWSET' firstRowSet=NUMBER)?
     select=SelectStatement
-    ('RETURN' returns+=MemberPath (',' returns+=MemberPath)*)?;
+    // A column, or NAME([$Product].[Product]), KEY(...) of one.
+    ('RETURN' returns+=Expression (',' returns+=Expression)*)?;
 
 ExplainStatement:
     'EXPLAIN' 'PLAN' 'FOR' statement=(SelectStatement | DrillthroughStatement);
@@ -322,7 +329,8 @@ PrimaryExpression infers Expression:
     // callers omit in place — `ParallelPeriod(, , [Date].[Month])`. An omitted
     // slot contributes no element to `arguments`, so arity is counted from the
     // separators in the CST rather than from the array; see mdx-validator.ts.
-    | {infer FunctionCall} name=Identifier '(' arguments+=Expression? (',' arguments+=Expression?)* ')'
+    // A function of a library names it: VBA!Left(...), Excel!Median(...).
+    | {infer FunctionCall} (library=Identifier '!')? name=Identifier '(' arguments+=Expression? (',' arguments+=Expression?)* ')'
     // A single path segment. Qualified names such as `[Measures].[Amount]` are
     // built by the postfix chain above, not here: a dotted `MemberPath` in this
     // position would swallow the `.` that member navigation needs.
