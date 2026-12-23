@@ -12,18 +12,19 @@ Contributors:
 -->
 <template>
     <td>
-        <template v-if="statusVisualType === 'Lights'">
+        <template v-if="standing === null">-</template>
+        <template v-else-if="statusVisualType === 'Lights'">
             <span>
-                {{ statusValue > 0.5 ? '🟢' : '🛑' }}
+                {{ { good: '🟢', even: '🟡', bad: '🛑' }[standing] }}
             </span>
         </template>
         <template v-else-if="statusVisualType === 'Emoji'">
             <span>
-                {{ statusValue > 0.5 ? '😊' : '☹️' }}
+                {{ { good: '😊', even: '😐', bad: '☹️' }[standing] }}
             </span>
         </template>
         <template v-else>
-            <DChip :tone="statusValue > 0.5 ? 'ok' : 'err'" numeric>{{ statusValue }}</DChip>
+            <DChip :tone="({ good: 'ok', even: 'warn', bad: 'err' } as const)[standing]" numeric>{{ statusValue }}</DChip>
         </template>
     </td>
 </template>
@@ -31,15 +32,14 @@ Contributors:
 <script lang="ts" setup>
 import { DChip } from 'org.eclipse.daanse.board.app.ui.vue.controls'
 import { computed, inject } from 'vue'
+import { numberOf, standingOf } from './kpiValue'
 
 const props = defineProps<{
     status: any
 }>()
 
-const statusValue = computed(() => {
-    if (props.status == null) return null
-    return typeof props.status === 'string' ? parseInt(props.status) : props.status
-})
+const statusValue = computed(() => numberOf(props.status))
+const standing = computed(() => standingOf(props.status))
 
 const statusVisualType = inject('statusVisualType', 'badge') as 'Badge' | 'Lights' | 'Emoji'
 </script>

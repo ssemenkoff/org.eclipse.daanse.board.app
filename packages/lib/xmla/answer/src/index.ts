@@ -23,6 +23,7 @@ export * from './Tabular'
 export { pivotSlice, type PivotSliceParams } from './PivotSlice'
 export { parseMdxRequest, parseRequestToTable } from './MdxRequestHelper'
 export { drillthroughStatement, type DrillthroughOptions } from './drillthrough'
+export { composeTables, type ComposedTable } from './compose'
 export { optionalArrayToArray } from './array'
 export { toLegacyEnvelope, toLegacyRecord } from './legacyEnvelope'
 export {

@@ -38,7 +38,7 @@ derived version can only ever list seventeen fields.
           name="title"
           feature="http://org.eclipse.daanse.board.app.ui.vue.widget.wrapper#//WrapperSettings/title"
           label="wrapper:Form.title"
-          placeholder="Ohne Titel"/>
+          placeholder="wrapper:Form.untitled"/>
       <fields xsi:type="uimodel:NumberWidget"
           name="titleFontSize"
           feature="http://org.eclipse.daanse.board.app.ui.vue.widget.wrapper#//WrapperSettings/titleFontSize"

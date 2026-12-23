@@ -11,7 +11,8 @@
  *   Smart City Jena
  **********************************************************************/
 import { describe, expect, it } from 'vitest'
-import { parseCellset, type Cellset } from './Cellset'
+import { getCell, parseCellset, type Cellset } from './Cellset'
+import { tabularColumns } from './Tabular'
 import { toLegacyEnvelope } from './legacyEnvelope'
 import { parseRequestToTable } from './MdxRequestHelper'
 import { pivotSlice } from './PivotSlice'
@@ -159,5 +160,86 @@ describe('toDataTable', () => {
     const cellset = parseCellset(sales) as Cellset
     const table = toDataTable(cellset, { slice: { axis2: 0, axis3: 0 } })
     expect(table.rows).toHaveLength(cellset.axes[0]!.positions.length)
+  })
+})
+
+describe('a cell of an answer', () => {
+  const answer = (cells: string) => readCellset(XML.replace(/<CellData>.*<\/CellData>/, `<CellData>${cells}</CellData>`))!
+
+  it('is a text where the server says so, or names no type', () => {
+    const cellset = answer(
+      '<Cell CellOrdinal="0"><Value xsi:type="xsd:string">007</Value><FmtValue>007</FmtValue></Cell>' +
+        '<Cell CellOrdinal="1"><Value>1e5</Value><FmtValue>1e5</FmtValue></Cell>' +
+        '<Cell CellOrdinal="2"><Value xsi:type="xsd:short">12</Value><FmtValue>12</FmtValue></Cell>',
+    )
+    expect([[0, 0], [1, 0], [0, 1]].map(at => getCell(cellset, at)!.value)).toEqual(['007', '1e5', 12])
+  })
+
+  it('is shown where only its text was sent', () => {
+    const cell = getCell(answer('<Cell CellOrdinal="0"><FmtValue>nothing</FmtValue></Cell>'), [0, 0])
+    expect(cell).toMatchObject({ value: 'nothing', formatted: 'nothing' })
+  })
+})
+
+describe('the columns of rows', () => {
+  it('include one the statement names and no row has a value for', () => {
+    const element = (name: string) => ({ __attrs: { name } })
+    const root = { schema: { complexType: [{ __attrs: { name: 'row' }, sequence: { element: ['NAME', 'EXPRESSION', 'OTHER'].map(element) } }] } }
+    const response = { Body: { ExecuteResponse: { return: { root } } } }
+    expect(tabularColumns(response, [{ NAME: 'a' }], 'SELECT [NAME], [EXPRESSION] FROM $SYSTEM.X')).toEqual(['NAME', 'EXPRESSION'])
+  })
+})
+
+describe('the labels of a chart', () => {
+  it('tell two members of one caption apart as the grid does', () => {
+    const twice = XML.replace('[Time].[1997]', '[Time].[1997].[Q1]').replace('[Time].[1998]', '[Time].[1998].[Q1]').replace(/<Caption>199\d</g, '<Caption>Q1<')
+    expect(toChartData(twice).labels).toEqual(['1997 › Q1', '1998 › Q1'])
+  })
+})
+
+describe('a table of an answer that is not all numbers', () => {
+  const answer = (body: string) => toLegacyEnvelope(XML.replace(/<Axes>.*<\/CellData>/, body))
+  const axis = (name: string, tuples: string[]) => `<Axis name="${name}"><Tuples>${tuples.map(tuple => `<Tuple>${tuple}</Tuple>`).join('')}</Tuples></Axis>`
+  const years = axis('Axis0', [member('[Time]', '[Time].[1997]', '1997')])
+
+  it('gives the one number of a statement without axes, under its measure', () => {
+    const slicer = axis('SlicerAxis', [member('[Measures]', '[Measures].[Store Sales]', 'Store Sales') + member('[Gender]', '[Gender].[F]', 'F')])
+    const table = parseRequestToTable(answer(`<Axes>${slicer}</Axes><CellData>${cell(0, 280226.21)}</CellData>`))
+    expect(table.headers).toEqual(['Caption', 'Store Sales'])
+    expect(table.rows).toEqual([['Store Sales', '280226.21']])
+  })
+
+  it('heads the column of a one-axis statement with its WHERE, the name saved settings know', () => {
+    const headed = (members: string[]) =>
+      parseRequestToTable(answer(`<Axes>${years}${axis('SlicerAxis', [members.join('')])}</Axes><CellData>${cell(0, 7)}</CellData>`)).headers[1]
+    const sales = member('[Measures]', '[Measures].[Store Sales]', 'Store Sales')
+    expect(headed([member('[Store]', '[Store].[USA].[CA]', 'CA')])).toBe('CA')
+    expect(headed([sales, member('[Store]', '[Store].[USA]', 'USA')])).toBe('Store Sales - USA')
+    // Analysis Services lists every hierarchy of the cube there.
+    expect(headed([sales, ...Array.from({ length: 20 }, (_, i) => member(`[H${i}]`, `[H${i}].[All]`, 'All'))])).toBe('Store Sales')
+  })
+
+  it('keeps the names of the rows beside a measure that is called Caption', () => {
+    const columns = axis('Axis1', [member('[Measures]', '[Measures].[Caption]', 'Caption')])
+    const table = parseRequestToTable(answer(`<Axes>${years}${columns}</Axes><CellData>${cell(0, 7)}</CellData>`))
+    expect(table.headers).toEqual(['Caption', 'Caption (2)'])
+    expect(table.items).toEqual([{ Caption: '1997', 'Caption (2)': '7' }])
+  })
+
+  it('writes a failed cell as every view does, and a text as it was sent', () => {
+    const columns = axis('Axis1', [member('[Measures]', '[Measures].[A]', 'A'), member('[Measures]', '[Measures].[B]', 'B')])
+    const failed = '<Cell CellOrdinal="0"><Value><Error><ErrorCode>1</ErrorCode><Description>no</Description></Error></Value></Cell>'
+    const text = '<Cell CellOrdinal="1"><Value xsi:type="xsd:string">1E5</Value></Cell>'
+    const table = parseRequestToTable(answer(`<Axes>${years}${columns}</Axes><CellData>${failed}${text}</CellData>`))
+    expect(table.rows).toEqual([['1997', '#Error', '1E5']])
+  })
+
+  it('tells members of one caption apart by their keys, and still says the caption', () => {
+    const columns = axis('Axis1', [member('[Measures]', '[Measures].[A]', 'A')])
+    const jersey = (key: number) => member('[Product].[Product]', `[Product].[Product].&amp;[${key}]`, 'Jersey, L')
+    const table = parseRequestToTable(
+      answer(`<Axes>${axis('Axis0', [jersey(232), jersey(233)])}${columns}</Axes><CellData>${cell(0, 1)}${cell(1, 2)}</CellData>`),
+    )
+    expect(table.rows.map((row: unknown[]) => row[0])).toEqual(['Jersey, L (232)', 'Jersey, L (233)'])
   })
 })

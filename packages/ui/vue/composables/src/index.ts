@@ -103,6 +103,7 @@ export type { Language, LanguageChoice } from './useLanguage'
  * Anything bound with v-html goes through one of these first. They are
  * exported here so a widget needs no DOMPurify dependency of its own.
  */
+export { textOn } from './textOn'
 export { sanitizeHtml, sanitizeSvg, sanitizeStyleBlock } from './sanitize'
 /* Its texts - collected by lib.i18next, see src/i18n. */
 export { CommonTranslations } from './i18n'

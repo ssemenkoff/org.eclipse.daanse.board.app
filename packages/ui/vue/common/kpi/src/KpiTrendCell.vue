@@ -12,23 +12,24 @@ Contributors:
 -->
 <template>
     <td>
-        <template v-if="trendVisualType === 'Chart'">
+        <template v-if="standing === null">-</template>
+        <template v-else-if="trendVisualType === 'Chart'">
             <span>
-                {{ trendValue > 0.5 ? '📈' : '📉' }}
+                {{ { good: '📈', even: '➖', bad: '📉' }[standing] }}
             </span>
         </template>
         <template v-else-if="trendVisualType === 'Emoji'">
             <span>
-                {{ trendValue > 0.5 ? '😊' : '☹️' }}
+                {{ { good: '😊', even: '😐', bad: '☹️' }[standing] }}
             </span>
         </template>
         <template v-else-if="trendVisualType === 'Arrow'">
             <span>
-                {{ trendValue > 0.5 ? '⬆️' : '⬇️' }}
+                {{ { good: '⬆️', even: '➡️', bad: '⬇️' }[standing] }}
             </span>
         </template>
         <template v-else>
-            <DChip :tone="trendValue > 0.5 ? 'ok' : 'err'" numeric>{{ trendValue }}</DChip>
+            <DChip :tone="({ good: 'ok', even: 'warn', bad: 'err' } as const)[standing]" numeric>{{ trendValue }}</DChip>
         </template>
     </td>
 </template>
@@ -36,15 +37,14 @@ Contributors:
 <script lang="ts" setup>
 import { DChip } from 'org.eclipse.daanse.board.app.ui.vue.controls'
 import { computed, inject } from 'vue'
+import { numberOf, standingOf } from './kpiValue'
 
 const props = defineProps<{
     trend: any
 }>()
 
-const trendValue = computed(() => {
-    if (props.trend == null) return null
-    return typeof props.trend === 'string' ? parseInt(props.trend) : props.trend
-})
+const trendValue = computed(() => numberOf(props.trend))
+const standing = computed(() => standingOf(props.trend))
 
 const trendVisualType = inject('trendVisualType', 'badge') as 'Badge' | 'Chart' | 'Emoji' | 'Arrow'
 </script>

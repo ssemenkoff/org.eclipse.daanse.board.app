@@ -15,7 +15,7 @@
 import { EventsPackage } from 'org.eclipse.daanse.board.app.lib.api.events'
 import { describe, it, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick, watch } from 'vue'
+import { nextTick } from 'vue'
 import { DatasourceImpl, WidgetImpl, WorkspacePackage } from 'org.eclipse.daanse.board.app.lib.model.workspace'
 import { DatatablesettingsPackage } from '../gen/DatatablesettingsPackage'
 import { DataTableSettingsImpl } from '../gen/DataTableSettingsImpl'
@@ -34,8 +34,8 @@ vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal
         data.value = id.value === 'ds-1' ? { headers: Object.keys(ROWS[0]), items: ROWS, rows: [] } : null
       }
       answer()
-      watch(id, answer)
-      return { data, update: vi.fn(), callEvent: vi.fn() }
+      // As the real one: another source is asked for by whoever uses it.
+      return { data, update: answer, callEvent: vi.fn() }
     },
   }
 })
@@ -197,5 +197,37 @@ describe('the rules in DataTableWidgetSettings', () => {
     await wrapper.findAll('[data-color-rule]')[1].find('button[title="Rules.remove"]').trigger('click')
     expect(settings.colorRules.size()).toBe(1)
     expect(settings.colorRules.get(0).value).toBe('second')
+  })
+
+  it('shows what a rule was changed to, and offers the second value for "between"', async () => {
+    const { wrapper, settings } = withSource()
+    await flushPromises()
+    await wrapper.find('[data-add-filter-rule]').trigger('click')
+    const fields = wrapper.find('[data-filter-rule]').findAll('input').length
+
+    settings.filterRules.get(0).condition = 'BETWEEN'
+    await flushPromises()
+    // Was: the fields of the condition it was added with.
+    expect(wrapper.find('[data-filter-rule]').findAll('input').length).toBe(fields + 1)
+  })
+})
+
+describe('hiding columns', () => {
+  it('hides a second one beside the first', async () => {
+    const widget = new WidgetImpl()
+    widget.datasource = sourceNamed('ds-1')
+    const settings = new DataTableSettingsImpl()
+    const wrapper = show(widget, settings)
+    await flushPromises()
+    const box = (at: number) => wrapper.findAllComponents(Box as any)[at] as any
+
+    box(0).vm.$emit('update:modelValue', false)
+    await flushPromises()
+    box(1).vm.$emit('update:modelValue', false)
+    await flushPromises()
+
+    // Was: the second one alone, written over a list read before the first.
+    expect(Array.from(settings.hiddenColumns as any)).toEqual(['datum', 'kasse'])
+    expect(box(0).props('modelValue')).toBe(false)
   })
 })

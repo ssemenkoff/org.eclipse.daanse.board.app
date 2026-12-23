@@ -25,7 +25,7 @@ import { DataTableSettingsImpl } from '../gen/DataTableSettingsImpl'
 import { DataTableCondition } from '../gen/DataTableCondition'
 import { DataTableColorTarget } from '../gen/DataTableColorTarget'
 import { DataTableFilterMatch } from '../gen/DataTableFilterMatch'
-import { cellColor, filterRows, matches } from '../rules'
+import { cellColor, filterRows, matches, compare } from '../rules'
 import DataTableWidget from '../DataTableWidget.vue'
 
 /*
@@ -105,6 +105,17 @@ describe('a rule', () => {
     expect(matches({ column: 'gone', condition: 'EMPTY' }, row)).toBe(true)
     // The literal of the model is read as well as the name.
     expect(matches({ column: 's', condition: 'equals', value: 'Trockenstress' }, row)).toBe(true)
+  })
+
+  it('reads a decimal comma and a day for what they are', () => {
+    expect(compare('99,6', 99.5)).toBeGreaterThan(0)
+    expect(compare('1.234,56', 1300)).toBeLessThan(0)
+    expect(compare('02.11.2009', '01.01.2011')).toBeLessThan(0)
+    expect(compare('01.02.2011', '01.01.2012')).toBeLessThan(0)
+    expect(compare('2011-05-01', '30.04.2011')).toBeGreaterThan(0)
+    // Thousands or a decimal: nobody can say, so it is not taken for a number.
+    expect(compare('1,234', '1,235')).toBeLessThan(0)
+    expect(compare('Ärger', 'Zug')).toBeLessThan(0)
   })
 
   it('lets rows through with all or with any of the rules', () => {

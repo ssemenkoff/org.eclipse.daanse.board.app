@@ -27,7 +27,7 @@ import { TinyEmitter } from 'tiny-emitter'
 import { EVENT_ACTIONS_REGISTRY, EventsPackage } from 'org.eclipse.daanse.board.app.lib.api.events'
 import { identifiers, TINY_EMITTER } from 'org.eclipse.daanse.board.app.lib.core'
 import { EventActionsRegistry, EventBusBridge, EventManager, EventRegistry } from 'org.eclipse.daanse.board.app.lib.events'
-import { CONSTANT_VARIABLE, ConstantVariable, ConstantVariableSymbol } from 'org.eclipse.daanse.board.app.lib.variables'
+import { CONSTANT_VARIABLE, ConstantVariable, ConstantVariableSymbol, VariableWrapper } from 'org.eclipse.daanse.board.app.lib.variables'
 import { WORKSPACE, WorkspaceImpl } from 'org.eclipse.daanse.board.app.lib.model.workspace'
 import { VariableRepository } from 'org.eclipse.daanse.board.app.lib.repository.variable'
 import { DatatablesettingsPackage } from '../gen/DatatablesettingsPackage'
@@ -130,5 +130,18 @@ describe('a rule "row click -> set variable from row.<column>"', () => {
     await flushPromises()
 
     expect(variables.getVariable('kasse').value).toBe('K1')
+  })
+})
+
+describe('a variable edited on its page', () => {
+  it('goes on holding the settings bound to it', () => {
+    const { variables } = board()
+    const setting = new VariableWrapper<string>()
+    setting.setTo(variables.getVariable('kasse'))
+    const uid = variables.getVariableModels()[0]!.uid as string
+    variables.saveVariable(uid, 'kasse', CONSTANT_VARIABLE, { value: 'saved' })
+    expect(setting.value).toBe('saved')
+    variables.getVariable('kasse').value = 'later'
+    expect(setting.value).toBe('later')
   })
 })

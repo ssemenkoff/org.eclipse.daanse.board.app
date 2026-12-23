@@ -32,7 +32,7 @@ import { computed, markRaw, onMounted, provide, shallowRef, watch } from 'vue'
 import type { EObject, EPackage } from '@emfts/core'
 import { UIModelComposer, TRANSLATOR_KEY } from '@emfts/uimodel-composer'
 import type { UIModel, Translator } from '@emfts/uimodel-composer'
-import { asModel, registerModelDocs, useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { asModel, registerModelDocs, unrecorded, useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { componentRegistry, COMPONENT_REGISTRY_KEY } from '@emfts/vue-registry'
 import { UimodelPackage } from '@emfts/uimodel-composer'
 import { registerListRenderer, registerWrapperRenderer } from './registerRenderer'
@@ -148,7 +148,8 @@ watch(() => props.ecore, (ecore) => { if (ecore) registerModelDocs(ecore) }, { i
  */
 function ensureModelled() {
   const modelled = asModel(settings.value, props.create)
-  if (modelled !== settings.value) settings.value = modelled
+  // Nobody changed anything: no step for undo to take back.
+  if (modelled !== settings.value) unrecorded(() => { settings.value = modelled })
 }
 
 onMounted(ensureModelled)

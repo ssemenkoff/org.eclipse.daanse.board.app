@@ -8,6 +8,7 @@
     "text": "Do you really want to delete this widget? This cannot be undone."
   },
   "Form": {
+    "untitled": "Untitled",
     "titleGroup": "Title",
     "title": "Text",
     "titleFontSize": "Font size",

@@ -24,19 +24,20 @@
  * until the board was remounted.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, effectScope, h, ref } from 'vue'
 import { config as testing, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { TinyEmitter } from 'tiny-emitter'
 import { identifiers } from 'org.eclipse.daanse.board.app.lib.core'
 import { pivotSlice, slicesOf } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import {
   DatasourceImpl,
+  PageImpl,
   WidgetImpl,
-  WorkspaceImpl,
+  WorkspaceFactory, WorkspaceImpl,
   identifier as WORKSPACE,
 } from 'org.eclipse.daanse.board.app.lib.model.workspace'
 import { identifier as WIDGETS } from 'org.eclipse.daanse.board.app.lib.api.widget'
-import { useEObject } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { useEObject, useHistory } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { WidgetWrapper } from 'org.eclipse.daanse.board.app.ui.vue.widget.wrapper'
 import { DSelect } from 'org.eclipse.daanse.board.app.ui.vue.controls'
 import { ComposablesPackage } from 'org.eclipse.daanse.board.app.ui.vue.composables'
@@ -203,6 +204,115 @@ describe('the pivot view chosen in the widget settings', () => {
   })
 })
 
+describe('a visit to the widget settings', () => {
+  const press = async (at: number) => {
+    ;([...document.querySelectorAll('.overlay .foot button')].at(at) as HTMLButtonElement).click()
+    await flushPromises()
+  }
+
+  async function edited() {
+    const { open, widget } = mountBoard()
+    const page = new PageImpl()
+    page.widgets.add(widget)
+    const scope = effectScope()
+    const history = scope.run(() => useHistory(() => page))!
+    await flushPromises()
+    const visit = async (change: (settings: any) => void, button = -1) => {
+      open.value = true
+      await flushPromises()
+      change(widget.config)
+      await press(button)
+    }
+    return { widget, history, visit, settings: () => widget.config as any, stop: () => scope.stop() }
+  }
+
+  it('is one step of its own, taken back and put forward', async () => {
+    const { history, visit, settings, stop } = await edited()
+    await visit((held) => (held.mode = 'map'))
+    await visit((held) => {
+      held.mode = 'compare'
+      held.headerBackgroundColor.value = '#123456'
+    })
+    expect(history.undoLabel.value).toBe('shell:WidgetSettings.changed')
+
+    history.undo()
+    expect([settings().mode, settings().headerBackgroundColor.value === '#123456']).toEqual(['map', false])
+    history.undo()
+    expect(settings().mode).toBe('standard')
+    expect(history.canUndo.value).toBe(false)
+
+    history.redo()
+    history.redo()
+    expect([settings().mode, settings().headerBackgroundColor.value]).toEqual(['compare', '#123456'])
+    stop()
+  })
+
+  it('leaves no step where nothing changed, or all of it was discarded', async () => {
+    const { history, visit, stop } = await edited()
+    await visit(() => {})
+    await visit(() => {})
+    await visit((held) => (held.mode = 'map'), -2)
+    expect(history.canUndo.value).toBe(false)
+    stop()
+  })
+
+  it('leaves a setting on its variable when another one is discarded', async () => {
+    const { visit, settings, stop } = await edited()
+    await visit(() => {})
+    const colour = { name: 'c1', value: '#111111', subscribe() {} }
+    settings().headerBackgroundColor.setTo(colour)
+    await visit((held) => (held.mode = 'map'), -2)
+    expect(settings().headerBackgroundColor).toMatchObject({ variable: 'c1', reference: colour })
+    await visit((held) => (held.headerBackgroundColor.value = '#222222'), -2)
+    expect(settings().headerBackgroundColor).toMatchObject({ variable: 'c1', value: '#111111' })
+    stop()
+  })
+})
+
+describe('a rule added and edited in the widget settings', () => {
+  const add = async () => {
+    const section = [...document.querySelectorAll('.overlay [data-section-id="conditional"]')].at(0)!
+    ;(section.querySelector('.level-header button') as HTMLButtonElement).click()
+    await flushPromises()
+    return section
+  }
+  const press = async (at: number) => {
+    ;([...document.querySelectorAll('.overlay .foot button')].at(at) as HTMLButtonElement).click()
+    await flushPromises()
+  }
+
+  it('is listed at once, with the colours the model gives a rule', async () => {
+    const { open, widget } = mountBoard()
+    open.value = true
+    await flushPromises()
+    const section = await add()
+    // Was: "no rules yet" until the settings were opened again.
+    expect(section.querySelectorAll('.level-card')).toHaveLength(1)
+    const rule = (widget.config as any).conditionalFormats.get(0)
+    expect(rule.backgroundColor.value).toBe('#ffcccc')
+  })
+
+  it('is as it was before after Discard, not only still there', async () => {
+    const { open, widget } = mountBoard()
+    open.value = true
+    await flushPromises()
+    await add()
+    await press(-1)
+
+    const rule = (widget.config as any).conditionalFormats.get(0)
+    open.value = true
+    await flushPromises()
+    rule.value1 = '500'
+    rule.backgroundColor.value = '#123456'
+    await add()
+    await press(-2)
+
+    const rules = (widget.config as any).conditionalFormats
+    expect(rules.size()).toBe(1)
+    expect([rules.get(0).value1, rules.get(0).backgroundColor.value]).toEqual(['0', '#ffcccc'])
+  })
+})
+
 describe('the data source chosen in the widget settings', () => {
   it('stands in the select and is counted on its tab at once, not only when the settings are opened again', async () => {
     const workspace = new WorkspaceImpl()
@@ -228,6 +338,36 @@ describe('the data source chosen in the widget settings', () => {
     expect(data.textContent).toMatch(/1\s*$/)
   })
 })
+
+describe('Discard after a change in the Data tab', () => {
+  it('puts back the source and the part of its answer', async () => {
+    const workspace = new WorkspaceImpl()
+    const [before, after] = ['a', 'b'].map(uid => {
+      const source = new DatasourceImpl()
+      source.uid = source.name = uid
+      workspace.datasources.add(source)
+      return source
+    })
+    const { open, widget } = mountBoard(workspace)
+    widget.config = {}
+    widget.datasource = before
+    const part = WorkspaceFactory.eINSTANCE.createDataSelection()
+    part.path = 'readings'
+    widget.selection = part
+    open.value = true
+    await flushPromises()
+
+    widget.datasource = after
+    widget.selection!.path = 'elsewhere'
+    await flushPromises()
+    ;([...document.querySelectorAll('.overlay .foot button')].at(-2) as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect(widget.datasource).toBe(before)
+    expect(widget.selection!.path).toBe('readings')
+  })
+})
+
 describe('the query details in the widget settings', () => {
   const plain = { getData: async () => answer(), subscribe() {}, unsubscribe() {} }
   const running = (languages: string[]) => ({

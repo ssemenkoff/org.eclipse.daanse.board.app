@@ -1,6 +1,10 @@
 {
   "Widget": {
-    "name": "Data table"
+    "name": "Data table",
+    "noRows": "The answer has no rows.",
+    "allFiltered": "No row passes the filter rules.",
+    "failed": "The query failed: {{error}}",
+    "slice": "Shows only {{slice}}: the answer has more than two axes."
   },
   "Form": {
     "headerBackground": "Header colour",

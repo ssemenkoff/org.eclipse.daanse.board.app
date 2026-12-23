@@ -45,7 +45,7 @@
                 <eTypeArguments eClassifier="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
             </eGenericType>
             <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
-                <details key="documentation" value="The transparency level of the background color, ranging from 0.0 (fully transparent) to 1.0 (fully opaque)."/>
+                <details key="documentation" value="How opaque the background color is, from 0 (see-through) to 255 (opaque)."/>
             </eAnnotations>
         </eStructuralFeatures>
 
@@ -171,7 +171,7 @@
                 <eTypeArguments eClassifier="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
             </eGenericType>
             <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
-                <details key="documentation" value="The transparency level of the shadow, ranging from 0.0 to 1.0."/>
+                <details key="documentation" value="How opaque the shadow is, from 0 (see-through) to 255 (opaque)."/>
             </eAnnotations>
         </eStructuralFeatures>
 
@@ -180,7 +180,7 @@
                 <eTypeArguments eClassifier="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
             </eGenericType>
             <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
-                <details key="documentation" value="The overall transparency of the entire wrapper component, ranging from 0.0 to 1.0."/>
+                <details key="documentation" value="How opaque the whole widget is, from 0 (see-through) to 255 (opaque)."/>
             </eAnnotations>
         </eStructuralFeatures>
 

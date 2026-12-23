@@ -12,7 +12,8 @@
  **********************************************************************/
 
 import { forwardedQueries, type QueryDescribing, type QueryDetails } from 'org.eclipse.daanse.board.app.lib.core'
-import { BaseDatasource, IBaseConnectionConfiguration, type ConfigurationOf } from 'org.eclipse.daanse.board.app.lib.datasource.base'
+import { BaseDatasource, IBaseConnectionConfiguration, type ConfigurationOf, type NotifyReason } from 'org.eclipse.daanse.board.app.lib.datasource.base'
+import { composeTables } from 'org.eclipse.daanse.board.app.lib.xmla.answer'
 import { identifier, DatasourceRepository, IDatasourceRepository } from 'org.eclipse.daanse.board.app.lib.api.datasource';
 
 export interface IDataTableComposerConfiguration extends ConfigurationOf<IBaseConnectionConfiguration> {
@@ -39,6 +40,7 @@ export class DataTableComposer extends BaseDatasource implements QueryDescribing
   }
 
   private connectedDatasources: string[] = [];
+  private listening: Array<void | (() => void)> = [];
 
   /* The statements behind the data: those of the sources this composes. */
   private readonly forwarded = forwardedQueries(() =>
@@ -66,18 +68,22 @@ export class DataTableComposer extends BaseDatasource implements QueryDescribing
 
     this.connectedDatasources = configuration.connectedDatasources;
 
-    const updateFn = async () => {
-      await this.getData('DataTable');
-      this.notify();
-    };
+    /*
+       * Only passed on: whoever shows this asks for the data then, and is
+       * told if a source fails. Asked here first, a failing source threw
+       * and nobody heard of it - the old numbers stayed.
+       */
+      const updateFn = (reason?: NotifyReason) => this.notify(reason);
+      // Configured again, it listens once - and no longer to a source it was taken off.
+      this.listening.forEach(stop => stop?.());
 
     const datasourceRepository = this.datasourceRepository
 
-    this.connectedDatasources
+    this.listening = this.connectedDatasources
       .filter((datasourceId) => datasourceId)
-      .forEach(function (ds) {
+      .map(function (ds) {
         const datasource = datasourceRepository.getDatasource(ds);
-        datasource.subscribe(updateFn)
+        return datasource.subscribe(updateFn)
       });
 
     this.composeBy = configuration.composeBy;
@@ -101,7 +107,7 @@ export class DataTableComposer extends BaseDatasource implements QueryDescribing
     );
 
     if (type === "DataTable") {
-      return this.composeArrays(data);
+      return composeTables(data, this.composeBy);
     } else {
       console.warn("Invalid data type");
       return;
@@ -116,8 +122,7 @@ export class DataTableComposer extends BaseDatasource implements QueryDescribing
     console.warn(`Event "${event}" is not available for this type of store`, params)
   };
 
-  static async getHeaders(connectedDatasources: string[], datasourceRepository: IDatasourceRepository): Promise<string[]> {
-    console.log("Composing headers from", connectedDatasources);
+  static async getHeaders(connectedDatasources: string[], datasourceRepository: IDatasourceRepository, composeBy?: string): Promise<string[]> {
     const data = await Promise.all(
       connectedDatasources
         .filter((datasourceId) => datasourceId)
@@ -131,72 +136,9 @@ export class DataTableComposer extends BaseDatasource implements QueryDescribing
         })
     );
 
-    return data.reduce((acc, table: any) => {
-      table.headers.forEach((header: string) => {
-        if (!acc.includes(header)) {
-          acc.push(header);
-        }
-      });
-      return acc;
-    }, [] as string[]);
-  }
-
-  private composeArrays(data: any[]): any {
-    const resultingDataTable: any = {
-      headers: [],
-      rows: [],
-      items: [],
-      rowProperties: {},
-    };
-
-    const rowMap = new Map<string, any>();
-
-    data.forEach((table) => {
-      table.items.forEach((row: any) => {
-        const key = row[this.composeBy];
-
-        if (!rowMap.has(key)) {
-          rowMap.set(key, {});
-        }
-
-        rowMap.set(key, {
-          ...rowMap.get(key),
-          ...row,
-        });
-      });
-
-      Object.keys(table.rowProperties).forEach((key) => {
-        const prop = table.rowProperties[key];
-        resultingDataTable.rowProperties[key] = {
-          ...resultingDataTable.rowProperties[key],
-          ...prop,
-        };
-      });
-    });
-
-    resultingDataTable.items = Array.from(rowMap.values());
-
-    resultingDataTable.headers = data.reduce((acc, table) => {
-      table.headers.forEach((header: any) => {
-        if (!acc.includes(header)) {
-          acc.push(header);
-        }
-      });
-      return acc;
-    }, [] as string[]);
-
-    const rows = [] as any[];
-
-    resultingDataTable.items.forEach((row: any) => {
-      const newRow = resultingDataTable.headers.map((header: any) => {
-        return row[header];
-      });
-
-      rows.push(newRow);
-    });
-
-    resultingDataTable.rows = rows;
-    return resultingDataTable
+    // Composed as the data will be, so that a column that stands twice can be picked under either name.
+    if (composeBy) return composeTables(data, composeBy).headers;
+    return [...new Set(data.flatMap((table: any) => (table?.headers ?? []) as string[]))];
   }
 
   static validateConfiguration(config: any): boolean {

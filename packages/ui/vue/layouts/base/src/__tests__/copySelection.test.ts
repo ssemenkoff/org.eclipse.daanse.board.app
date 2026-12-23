@@ -130,6 +130,25 @@ describe('copying a widget', () => {
     useClipboardStore().clear()
   })
 
+  it('pastes it with its settings and its source', () => {
+    const { page, widget } = boardWithOneWidget()
+    const source = factory().createDatasource()
+    source.uid = 'sales'
+    widget.datasource = source
+    // Modelled settings: what they hold is said by toJSON, not found on the object.
+    widget.config = { toJSON: () => ({ pageSize: 5, hiddenColumns: ['a'] }) } as never
+    const layout = layoutOn(page)
+
+    layout.copyWidget('w1')
+    const [first, second] = [layout.pasteWidget(10, 10), layout.pasteWidget(20, 20)].map(
+      uid => page.widgets.toArray().find((w: Widget) => w.uid === uid)!.config as any,
+    )
+    expect(first).toEqual({ pageSize: 5, hiddenColumns: ['a'], datasourceId: 'sales' })
+    first.hiddenColumns.push('b')
+    expect(second.hiddenColumns).toEqual(['a'])
+    useClipboardStore().clear()
+  })
+
   it('gives the pasted widget a selection of its own', () => {
     const { page, widget } = boardWithOneWidget()
     const layout = layoutOn(page)

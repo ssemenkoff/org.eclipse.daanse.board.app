@@ -11,13 +11,14 @@ Contributors:
     Smart City Jena
 -->
 <template>
-  <td>
+  <td class="number">
     <span>{{ formattedValue }}</span>
   </td>
 </template>
 
 <script lang="ts" setup>
 import { computed } from 'vue'
+import { numberOf } from './kpiValue'
 import { useFormat } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 
 const props = defineProps<{
@@ -27,6 +28,7 @@ const format = useFormat()
 
 const formattedValue = computed(() => {
   if (props.value == null) return '-'
-  return typeof props.value === 'number' ? format.number(props.value) : props.value.toString()
+  const number = numberOf(props.value)
+  return number === null ? String(props.value) : format.number(number)
 })
 </script>

@@ -12,14 +12,14 @@ Contributors:
 -->
 <template>
   <table class="va-table">
-    <thead>
+    <thead :style="headerBackground ? { '--kpi-header': headerBackground, '--kpi-header-text': textOn(headerBackground) } : undefined">
       <tr>
         <th v-if="showSelection" class="selection-header">
           <input type="checkbox" :checked="isAllSelected" :indeterminate="isIndeterminate" @change="toggleSelectAll" />
         </th>
         <th>{{ t('Table.name') }}</th>
-        <th>{{ t('Table.value') }}</th>
-        <th>{{ t('Table.goal') }}</th>
+        <th class="number">{{ t('Table.value') }}</th>
+        <th class="number">{{ t('Table.goal') }}</th>
         <th>{{ t('Table.status') }}</th>
         <th>{{ t('Table.trend') }}</th>
       </tr>
@@ -36,7 +36,7 @@ Contributors:
 <script lang="ts" setup>
 import { ref, computed } from 'vue'
 import KpiTableRow from './KpiTableRow.vue'
-import { useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { textOn, useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 
 const { t } = useTranslation('kpi')
 
@@ -44,6 +44,8 @@ const props = defineProps<{
   tableData: any[];
   selectedItems?: string[];
   showSelection?: boolean;
+  /** The header's background; the theme's own where none is given. */
+  headerBackground?: string;
 }>();
 
 const emit = defineEmits<{
@@ -53,7 +55,6 @@ const emit = defineEmits<{
 const expandedItems = ref(new Set<string>())
 
 const getAllKpiNames = (items: any[]): string[] => {
-  console.log('Extracting KPI names from items:', items)
   const kpiNames: string[] = []
 
   const traverse = (nodes: any[]) => {
@@ -83,7 +84,6 @@ const isAllSelected = computed(() => {
 })
 
 const isIndeterminate = computed(() => {
-  console.log('All KPI Names:', allKpiNames.value)
   const selected = props.selectedItems || []
   const selectedCount = allKpiNames.value.filter(name => selected.includes(name)).length
   return selectedCount > 0 && selectedCount < allKpiNames.value.length
@@ -127,21 +127,28 @@ const toggleSelectAll = () => {
   border: 1px solid var(--color-divider);
 }
 
-.kpi-table th {
-  background-color: var(--color-raised);
+.va-table th {
+  background-color: var(--kpi-header, var(--color-raised));
+  color: var(--kpi-header-text, var(--color-fg));
   padding: 12px;
   text-align: left;
   border-bottom: 2px solid var(--color-divider);
   font-weight: 600;
 }
 
-.kpi-table td {
+.va-table :deep(td) {
   padding: 8px 12px;
   border-bottom: 1px solid var(--color-divider);
 }
 
-.kpi-table tr:hover {
-  background-color: var(--color-bg);
+/* Numbers under each other, and clear of the column beside them. */
+.va-table :deep(td.number) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.va-table th.number {
+  text-align: right;
 }
 
 .selection-header {

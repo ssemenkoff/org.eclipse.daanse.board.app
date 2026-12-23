@@ -18,7 +18,7 @@
  * embeds the chart widget - a chart looks the same wherever it is drawn.
  */
 
-import { numericValue, type SliceMatrix } from './Cellset'
+import { labelsOfPositions, numericValue, type CellsetPosition, type SliceMatrix } from './Cellset'
 
 /** A table as the chart composer and the chart widget read it. */
 export interface ChartTable {
@@ -57,8 +57,9 @@ export function seriesColor(index: number): string {
   return SERIES_COLORS[index % SERIES_COLORS.length]!
 }
 
-/** Captions made unique: series and categories are keyed by them. */
-function unique(labels: string[]): string[] {
+/** Captions made unique: series and categories are keyed by them. Q1 of two years as the grid tells them apart; a member there twice is numbered. */
+function unique(positions: CellsetPosition[]): string[] {
+  const labels = [...labelsOfPositions(positions).values()]
   const seen = new Map<string, number>()
   return labels.map(label => {
     const count = (seen.get(label) ?? 0) + 1
@@ -87,8 +88,8 @@ export function chartTable(matrix: SliceMatrix, options: ChartTableOptions = {})
   const byRows = flat || categoriesAxis === 'rows'
   const across = flat ? matrix.columns : byRows ? matrix.rows : matrix.columns
   const down = flat ? [] : byRows ? matrix.columns : matrix.rows
-  const labels = unique(across.map(p => p.label))
-  const series = flat ? [valueLabel] : unique(down.map(p => p.label))
+  const labels = unique(across)
+  const series = flat ? [valueLabel] : unique(down)
   const value = (category: number, serie: number) => {
     const cell = flat
       ? matrix.cells[0]?.[category]

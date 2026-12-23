@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import type { EObject } from '@emfts/core'
 import { adopt, asModel, isModelled } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { VariableWrapper, type Variable } from 'org.eclipse.daanse.board.app.lib.variables'
 import { ContainmentfixtureFactory } from './gen/ContainmentfixtureFactory'
 import { ContainmentfixturePackage } from './gen/ContainmentfixturePackage'
 import type { FixtureChild } from './gen/FixtureChild'
@@ -153,5 +154,21 @@ describe('adopting a stored settings object', () => {
 
     expect(settings.title).toBe('A board')
     expect(settings.somethingNewer?.kind).toBe('from a later version')
+  })
+})
+
+describe('a setting that follows a variable', () => {
+  it('goes on following it once the settings became a modelled object', () => {
+    let tell = () => {}
+    const colour = { name: 'c1', value: '#111', subscribe: (listener: () => void) => void (tell = listener) }
+    const live = new VariableWrapper('#000')
+    live.setTo(colour as unknown as Variable)
+
+    const settings = adopt(factory.createFixtureSettings(), { title: live }) as unknown as { title: VariableWrapper<string> }
+    expect(settings.title).toMatchObject({ value: '#111', variable: 'c1', isSet: true })
+
+    colour.value = '#222'
+    tell()
+    expect(settings.title.value).toBe('#222')
   })
 })

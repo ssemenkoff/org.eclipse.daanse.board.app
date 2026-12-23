@@ -27,6 +27,7 @@ Contributors:
  * button that promises something it cannot do.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, inject, watch } from 'vue'
+import { EcoreUtil } from '@emfts/core'
 import {
   WrapperSettingsImpl,
   WrapperSettingsPackage,
@@ -41,7 +42,8 @@ import {
   type Widget,
   type Workspace,
 } from 'org.eclipse.daanse.board.app.lib.model.workspace'
-import { plainSettings, useEList, useFeature, useMdxQueries, useRegistrations, useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { isModelled, selectionSnapshot, useCurrentHistory, useEList, useFeature, useMdxQueries, useRegistrations, useTranslation, type History } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { fieldsOf, restoreFields, sameFields, type Fields } from './settingsState'
 import { type Widget as IWidget } from 'org.eclipse.daanse.board.app.lib.api.page'
 import {
   WidgetRepository,
@@ -306,16 +308,11 @@ watch(tab, (value) => {
  *
  * Two levels, because a setting changes in two ways: the value inside a
  * field's wrapper, or the whole field being replaced. Lists are copied as
- * a list of their entries, so adding or removing one can be undone.
+ * a list of their entries, so adding or removing one can be undone - and
+ * each entry with its own fields, since a rule or a series is edited in
+ * place.
  */
-interface FieldState {
-  field: unknown
-  value?: unknown
-  hasValue: boolean
-  list?: unknown[]
-}
-
-let snapshot: Record<'wrapperConfig' | 'config', Record<string, FieldState>> = {
+let snapshot: Record<'wrapperConfig' | 'config', Fields> = {
   wrapperConfig: {},
   config: {},
 }
@@ -324,78 +321,101 @@ function bagOf(which: 'wrapperConfig' | 'config'): Record<string, any> | undefin
   return widget.value?.[which] as Record<string, any> | undefined
 }
 
-function asArray(value: any): unknown[] | undefined {
-  if (!value) return undefined
-  if (typeof value.toArray === 'function') return value.toArray()
-  return Array.isArray(value) ? [...value] : undefined
+/*
+ * The Data tab writes on the widget, not into its settings: which source,
+ * and which part of its answer. A copy of the part, as it is edited in place.
+ */
+let snapshotData: { datasource: Widget['datasource']; selection: Widget['selection'] } | undefined
+const copyOf = (selection: Widget['selection']) =>
+  selection ? (EcoreUtil.copy(selection as never) as unknown as Widget['selection']) : undefined
+
+function restoreData() {
+  const held = widget.value as unknown as Widget | undefined
+  if (!held || !snapshotData) return
+  if (held.datasource !== snapshotData.datasource) held.datasource = snapshotData.datasource
+  const same = JSON.stringify(selectionSnapshot(held.selection as never)) === JSON.stringify(selectionSnapshot(snapshotData.selection as never))
+  if (!same) held.selection = snapshotData.selection
 }
 
 function takeSnapshot() {
-  snapshot = { wrapperConfig: {}, config: {} }
-
-  for (const which of ['wrapperConfig', 'config'] as const) {
-    const bag = bagOf(which)
-    if (!bag) continue
-    /*
-     * By feature: a modelled bag keeps its values in private fields, and
-     * writing one of those back would put the value in place without the
-     * notification that tells the widget - the board kept a discarded view.
-     */
-    for (const [key, field] of Object.entries(plainSettings(bag))) {
-      const list = asArray(field)
-      const hasValue = Boolean(field) && typeof field === 'object' && 'value' in (field as object)
-      snapshot[which][key] = {
-        field,
-        hasValue,
-        value: hasValue ? (field as any).value : undefined,
-        list,
-      }
-    }
-  }
+  const held = widget.value as unknown as Widget | undefined
+  snapshotData = held && { datasource: held.datasource, selection: copyOf(held.selection) }
+  const wrapperConfig = bagOf('wrapperConfig')
+  const config = bagOf('config')
+  snapshot = { wrapperConfig: wrapperConfig ? fieldsOf(wrapperConfig) : {}, config: config ? fieldsOf(config) : {} }
 }
 
 function restore() {
   for (const which of ['wrapperConfig', 'config'] as const) {
     const bag = bagOf(which)
-    if (!bag) continue
-
-    for (const [key, state] of Object.entries(snapshot[which])) {
-      try {
-        // A list is restored in place: the object holding it may be the one
-        // the widget reads from, so it must not be swapped for a copy
-        if (state.list) {
-          const current = bag[key]
-          if (current && typeof current.clear === 'function') {
-            current.clear()
-            for (const entry of state.list) current.add(entry)
-          } else if (Array.isArray(current)) {
-            current.splice(0, current.length, ...state.list)
-          }
-          continue
-        }
-
-        const current = bag[key]
-        const currentHasValue =
-          Boolean(current) && typeof current === 'object' && 'value' in (current as object)
-
-        // Prefer writing through the wrapper that is in place now
-        if (state.hasValue && currentHasValue) current.value = state.value
-        else bag[key] = state.field
-      } catch {
-        // A read-only field cannot have changed either, so nothing is lost
-      }
-    }
+    if (bag) restoreFields(bag, snapshot[which])
   }
+}
+
+/*
+ * One visit is one step of the board's history. The model reports what the
+ * Data tab does; the settings are attributes to it, of which it tells
+ * nothing, so they are compared here.
+ */
+const history = useCurrentHistory()
+let visiting: History | undefined
+
+type Kept = typeof snapshot
+const stateOf = (): Kept => {
+  const [frame, own] = [bagOf('wrapperConfig'), bagOf('config')]
+  return { wrapperConfig: frame ? fieldsOf(frame) : {}, config: own ? fieldsOf(own) : {} }
+}
+
+/*
+ * What a stored board holds is put into the model's own form once its form
+ * is shown, and gains the defaults there. That is the state to compare
+ * with: nobody has changed anything yet.
+ */
+const compared: Partial<Kept> = {}
+for (const which of ['wrapperConfig', 'config'] as const) {
+  watch(
+    () => bagOf(which),
+    (next, before) => {
+      if (next && next !== before && isModelled(next) && !isModelled(before)) compared[which] = fieldsOf(next)
+    },
+    { flush: 'sync' },
+  )
+}
+
+function visit() {
+  visiting = history.value
+  visiting?.begin('shell:WidgetSettings.changed')
+}
+
+function keepVisit() {
+  const held = widget.value as Record<string, any> | undefined
+  if (!visiting || !held) return
+  const before: Kept = { ...snapshot, ...compared }
+  const after = stateOf()
+  const put = (state: Kept) => () => {
+    for (const which of ['wrapperConfig', 'config'] as const) if (held[which]) restoreFields(held[which], state[which])
+  }
+  const same = sameFields(before.wrapperConfig, after.wrapperConfig) && sameFields(before.config, after.config)
+  if (!same) visiting.include({ undo: put(before), redo: put(after) })
+  visiting.end()
+  visiting = undefined
 }
 
 function discard() {
   restore()
+  restoreData()
+  visiting?.drop()
+  visiting = undefined
   emit('close')
 }
 
 function accept() {
+  keepVisit()
   emit('close')
 }
+
+// Closed by leaving the page: what was changed stays, and stays a step.
+onBeforeUnmount(keepVisit)
 
 /*
  * Which datasource this widget reads from.
@@ -517,6 +537,7 @@ watch(revision, () => scanSections())
 
 onMounted(() => {
   takeSnapshot()
+  visit()
   scanSections()
   window.addEventListener('keydown', onKey)
   window.addEventListener('pointermove', onDrag)

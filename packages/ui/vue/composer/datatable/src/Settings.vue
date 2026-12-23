@@ -36,13 +36,10 @@ const datasourcesFiltered = computed(() => {
 });
 
 const composeByOptions = ref([] as string[]);
-watch(() => config.connectedDatasources, async (newValue) => {
-  console.log('newValue', newValue);
-  composeByOptions.value = await DataTableComposer.getHeaders(
-    newValue,
-    dsRepository
-  );
-});
+/* Asked when the form opens as well: a composer opened again had nothing to choose from. */
+watch([() => config.connectedDatasources, () => config.composeBy], async ([sources, composeBy]) => {
+  composeByOptions.value = await DataTableComposer.getHeaders(sources || [], dsRepository, composeBy);
+}, { immediate: true });
 </script>
 <template>
   <!-- eslint-disable-next-line vue/no-mutating-props -->

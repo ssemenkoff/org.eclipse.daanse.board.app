@@ -32,6 +32,7 @@ import { DatatablesettingsFactory } from './gen/DatatablesettingsFactory'
 import { DataTableCondition } from './gen/DataTableCondition'
 import { DataTableColorTarget } from './gen/DataTableColorTarget'
 import { DataTableFilterMatch } from './gen/DataTableFilterMatch'
+import { columnsOf } from './columns'
 import { conditionOf, listOf, matchOf, targetOf, type ColorRuleLike, type RuleLike } from './rules'
 
 /**
@@ -57,6 +58,12 @@ const props = defineProps<{
 }>()
 
 const widgetSettings = defineModel<any>({ required: true })
+/*
+ * What is shown is read through this, never off the model value: a list
+ * grown or a rule changed leaves the settings object the same, and the
+ * section went on showing - and writing back - what it had read first.
+ */
+const settings = useEObject<any>(() => widgetSettings.value)
 
 const { t } = useTranslation('tableData')
 
@@ -84,13 +91,12 @@ const datasourceId = computed<string>(() => {
 })
 
 const data = ref<any>(null)
-useDatasourceRepository(datasourceId, 'DataTable', data)
+const { update } = useDatasourceRepository(datasourceId, 'DataTable', data)
+// Chosen in the Data tab while this section is open: its columns are the ones to offer.
+watch(datasourceId, (now, before) => update(now, before))
 
 /** Every column the answer carries, which is what there is to choose from. */
-const columns = computed<string[]>(() => {
-  const first = data.value?.items?.[0]
-  return first ? Object.keys(first) : []
-})
+const columns = computed<string[]>(() => columnsOf(data.value))
 
 /*
  * Held as the columns left out, so an answer that grows a column later
@@ -101,7 +107,7 @@ const columns = computed<string[]>(() => {
  * plain array.
  */
 const hidden = computed<Set<string>>(() => {
-  const held = widgetSettings.value?.hiddenColumns
+  const held = settings.value?.hiddenColumns
   if (!held) return new Set()
   return new Set(Array.from(held as Iterable<string>))
 })
@@ -155,7 +161,7 @@ type RuleKey = 'colorRules' | 'filterRules'
 const isEList = (held: any) => !!held && typeof held.removeAt === 'function' && typeof held.move === 'function'
 
 function rulesOf<T>(key: RuleKey): T[] {
-  return listOf<T>(widgetSettings.value?.[key])
+  return listOf<T>(settings.value?.[key])
 }
 
 function addRule(key: RuleKey) {
@@ -217,7 +223,7 @@ const matchOptions = computed(() => [
 const columnOptions = computed(() => columns.value.map((name) => ({ uid: name, name })))
 
 const filterMatch = computed({
-  get: () => matchOf(widgetSettings.value?.filterMatch),
+  get: () => matchOf(settings.value?.filterMatch),
   set: (value: string) => {
     widgetSettings.value.filterMatch = matchOf(value)
   },

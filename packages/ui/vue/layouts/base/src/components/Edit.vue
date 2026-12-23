@@ -374,6 +374,14 @@ const pasteWidgetFromMenu = () => {
 /** Lands a value on the grid, or leaves it alone while snapping is off. */
 const toGrid = (value: number) => (snapToGrid.value ? Math.round(value / GRID) * GRID : value)
 
+/*
+ * The same for a size while it is dragged, handed to Moveable. It compares
+ * the size it asked for with the one the element got, and takes the
+ * difference off the way dragged so far: rounded only here, every small
+ * step was taken back and the corner stayed where it was.
+ */
+const gridSizeFormat = (size: number[]) => size.map(toGrid)
+
 /* ---- selecting several widgets ---------------------------------------- */
 
 /*
@@ -833,6 +841,7 @@ const change = (e: any) => {
           @resizeStart="beginResize"
           @resize="resize(widget.uid, $event)"
           @resizeEnd="endGesture"
+          :resizeFormat="gridSizeFormat"
           :snappable="snapToGrid"
           :snapGridWidth="GRID"
           :snapGridHeight="GRID"

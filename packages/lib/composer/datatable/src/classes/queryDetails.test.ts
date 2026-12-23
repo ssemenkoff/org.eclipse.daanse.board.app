@@ -62,3 +62,25 @@ describe('DataTableComposer query details', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('DataTableComposer listening to its sources', () => {
+  it('listens once however often it is configured, and hands on why it was told', () => {
+    let subscribers: ((reason?: string) => void)[] = []
+    const source = {
+      getData: async () => null,
+      subscribe(fn: (reason?: string) => void) {
+        subscribers.push(fn)
+        return () => (subscribers = subscribers.filter(each => each !== fn))
+      },
+    }
+    const composer = composed({ a: source })
+    composer.init({ uid: 'c', name: 'c', type: 'composer', connectedDatasources: ['a'] } as any)
+    expect(subscribers).toHaveLength(1)
+    const told = vi.fn()
+    composer.subscribe(told)
+    subscribers[0]!('poll')
+    expect(told).toHaveBeenCalledWith('poll')
+    composer.init({ uid: 'c', name: 'c', type: 'composer', connectedDatasources: [] } as any)
+    expect(subscribers).toHaveLength(0)
+  })
+})

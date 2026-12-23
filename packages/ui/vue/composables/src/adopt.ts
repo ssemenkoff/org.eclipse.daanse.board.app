@@ -83,6 +83,9 @@ function asWrapper(value: unknown): VariableWrapper<unknown> | undefined {
 
   const rebuilt = new VariableWrapper(held._value)
   if (typeof held.variable === 'string') rebuilt.variable = held.variable
+  // One that follows a variable already goes on following it: opening the settings made it stand still.
+  const followed = held.reference as Parameters<typeof rebuilt.setTo>[0] | undefined
+  if (typeof followed?.subscribe === 'function') rebuilt.setTo(followed)
   return rebuilt
 }
 

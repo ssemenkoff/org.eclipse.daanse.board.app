@@ -1,6 +1,8 @@
 {
   "Widget": {
-    "name": "KPI table"
+    "name": "KPI table",
+    "failed": "The query failed: {{error}}",
+    "noKpis": "This data source holds no indicators. Choose a KPI source."
   },
   "Form": {
     "marksGroup": "Indicators",

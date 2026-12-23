@@ -97,4 +97,27 @@ describe('KPI datasource/store integration tests', () => {
     assert.strictEqual(kpiNode.name, 'Sales');
     assert.strictEqual(kpiNode.value, 120000);
   });
+
+  test('shows every KPI where none was picked, as a source saved without a choice holds it', async () => {
+    connectionRepository.getConnection = vi.fn().mockReturnValue({
+      catalogName: 'Accounting',
+      getApi: async () => ({ getKpis: async () => ({ kpis: [{ KPI_NAME: 'Sales' }, { KPI_NAME: 'Costs' }] }) }),
+    });
+    const store = datasourceRepository.getDatasource('kpi-store-test');
+    const shown: string[][] = [];
+    vi.spyOn(store as any, 'getKpiData').mockImplementation(async (kpis: any) => void shown.push(kpis.map((kpi: any) => kpi.KPI_NAME)));
+    for (const kpis of [undefined, [], ['Costs']]) {
+      (store as any).kpis = kpis;
+      await store.getData('DataTable');
+    }
+    assert.deepStrictEqual(shown, [['Sales', 'Costs'], ['Sales', 'Costs'], ['Costs']]);
+  });
+
+  test('says why a request failed', async () => {
+    connectionRepository.getConnection = vi.fn().mockReturnValue({
+      catalogName: 'Accounting',
+      getApi: async () => ({ getKpis: async () => { throw new Error('HTTP 500'); } }),
+    });
+    await assert.rejects(datasourceRepository.getDatasource('kpi-store-test').getData('DataTable'), /HTTP 500/);
+  });
 });

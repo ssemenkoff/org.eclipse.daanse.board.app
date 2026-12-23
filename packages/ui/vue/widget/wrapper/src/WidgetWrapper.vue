@@ -382,7 +382,7 @@ const titleFontSize = computed(() => {
 })
 
 const titleColor = computed(() => {
-  return wrapperConfig().titleColor?.value || 'var(--color-divider)'
+  return wrapperConfig().titleColor?.value || 'var(--color-fg)'
 })
 
 // Unused? But kept for consistency
@@ -430,7 +430,7 @@ const getpadding = computed(() => {
     :style="{ '--blur-amount': getBlur + 'px', '--title-color': titleColor, '--frame-background': getBackground }">
     <div
       v-if="wrapperConfig().title?.value && !frameless"
-      class="font-semibold capitalize"
+      class="font-semibold"
       :style="{
         fontSize: titleFontSize + 'px',
         color: titleColor,

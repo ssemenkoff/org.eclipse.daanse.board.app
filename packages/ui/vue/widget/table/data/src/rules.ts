@@ -18,6 +18,7 @@
  * as modelled ones, so they are read here by their feature names.
  */
 
+import { textOn } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import {
   DataTableCondition,
   getDataTableCondition,
@@ -75,13 +76,36 @@ const isEmpty = (value: unknown) => value === undefined || value === null || Str
 const asNumber = (value: unknown): number | undefined => {
   if (isEmpty(value) || typeof value === 'boolean') return undefined
   const number = Number(value)
-  return Number.isFinite(number) ? number : undefined
+  if (Number.isFinite(number)) return number
+  /*
+   * A decimal comma, where it can be nothing else: 99,6 and 1.234,56. What
+   * stands before three digits may as well be a thousands separator - 1,234 -
+   * and is left as the text it is.
+   */
+  const text = String(value).trim()
+  const comma = /^[-+]?(\d+|\d{1,3}(\.\d{3})+),(\d+)$/.exec(text)
+  if (!comma || (comma[3].length === 3 && !comma[2])) return undefined
+  return Number(text.replace(/\./g, '').replace(',', '.'))
 }
 
-/* Numbers by size where both are numbers, everything else as text. */
-const compare = (left: unknown, right: unknown): number => {
-  const [a, b] = [asNumber(left), asNumber(right)]
-  if (a !== undefined && b !== undefined) return a - b
+/* A day written as 31.12.2011 or 2011-12-31, with or without a time. */
+const asDate = (value: unknown): number | undefined => {
+  if (value instanceof Date) return value.getTime()
+  const match = /^(?:(\d{1,2})\.(\d{1,2})\.(\d{4})|(\d{4})-(\d{2})-(\d{2}))(?:[T ,]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(
+    String(value ?? '').trim(),
+  )
+  if (!match) return undefined
+  const [year, month, day] = match[3] ? [match[3], match[2], match[1]] : [match[4], match[5], match[6]]
+  if (Number(month) < 1 || Number(month) > 12 || Number(day) < 1 || Number(day) > 31) return undefined
+  return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(match[7] ?? 0), Number(match[8] ?? 0), Number(match[9] ?? 0))
+}
+
+/* Numbers by size and days by time where both are, everything else as text. */
+export const compare = (left: unknown, right: unknown): number => {
+  for (const read of [asNumber, asDate]) {
+    const [a, b] = [read(left), read(right)]
+    if (a !== undefined && b !== undefined) return a - b
+  }
   return String(left ?? '').localeCompare(String(right ?? ''), undefined, { numeric: true })
 }
 
@@ -125,16 +149,6 @@ export function filterRows(rows: Row[], rules: unknown, match: unknown, resolve?
   return rows.filter((row) =>
     any ? active.some((rule) => matches(rule, row, resolve)) : active.every((rule) => matches(rule, row, resolve)),
   )
-}
-
-/* Dark text on a light colour, light text on a dark one; a colour that is
-  not written in hex keeps the table's text colour. */
-export const textOn = (color: string): string | undefined => {
-  const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)?.[1]
-  if (!hex) return undefined
-  const full = hex.length === 3 ? hex.replace(/./g, (c) => c + c) : hex
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16))
-  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#1a1a1a' : '#ffffff'
 }
 
 /**

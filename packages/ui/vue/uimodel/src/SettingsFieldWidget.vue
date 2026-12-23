@@ -320,8 +320,31 @@ const modelHint = computed(
 /* Where it is bound, that is the more urgent thing to say. */
 const fieldHint = computed(() => boundHint.value ?? modelHint.value)
 
+/*
+ * A switch nobody has touched stands where the model says it does. The
+ * widget goes by that default too; its wrapper starts without a value, so
+ * the box was empty for something that was on, and the first click - which
+ * turned on what was on already - changed nothing.
+ */
+const switchedByDefault = computed<boolean | undefined>(() => {
+  if (!bindable.value) return undefined
+  /*
+   * An entry of a list takes from the settings it stands in what it does
+   * not set itself - the points of a series are those of the chart.
+   */
+  const name = props.feature?.getName?.()
+  const around = owner.value?.eContainer?.() as unknown as Record<string, any> | null | undefined
+  const outer = name ? around?.[name] : undefined
+  if (isWrapper(outer) && typeof outer.value === 'boolean') return outer.value
+  const outerClass = isWrapper(outer) ? (around as any).eClass?.() : undefined
+  const literal = outerClass
+    ? describeClass(outerClass.getEPackage?.()?.getNsURI?.() ?? '', outerClass.getName?.() ?? '')?.features.find((f) => f.name === name)?.defaultValue
+    : featureDoc.value?.defaultValue
+  return literal === 'true' ? true : literal === 'false' ? false : undefined
+})
+
 const value = computed({
-  get: () => (bindable.value ? wrapper.value?.value : plain.value) ?? '',
+  get: () => (bindable.value ? wrapper.value?.value : plain.value) ?? switchedByDefault.value ?? '',
   set: (next) => {
     if (!editable.value) return
     if (bindable.value) { if (wrapper.value) wrapper.value.value = next }

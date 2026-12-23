@@ -62,3 +62,23 @@ describe('KpiComposer query details', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('KpiComposer data', () => {
+  const kpi = (name: string) => ({ type: 'KPI', name })
+  const folder = (...children: unknown[]) => ({ type: 'Folder', name: 'Sales', displayFolder: 'Sales', children })
+  const source = (chosen: unknown[]) => ({
+    getData: async () => chosen,
+    getOriginalData: async () => [kpi('every'), kpi('one'), kpi('of the cube')],
+    subscribe() {},
+  })
+
+  it('is the chosen indicators of every source, a shared folder holding those of both', async () => {
+    const first = [folder(kpi('Revenue'))]
+    const composer = composed({ a: source(first), b: source([folder(kpi('Margin')), kpi('Loose')]) })
+    const data = await composer.getData('KPI')
+    expect(data.map((item: any) => item.name)).toEqual(['Sales', 'Loose'])
+    expect(data[0].children.map((item: any) => item.name)).toEqual(['Revenue', 'Margin'])
+    // The source's own answer is left as it was.
+    expect(first[0].children).toHaveLength(1)
+  })
+})

@@ -11,11 +11,12 @@ Contributors:
     Smart City Jena
 -->
 <script lang="ts" setup>
-import { useDatasourceRepository, useEObject, useTranslation, VariableWrapper } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { textOn, useDatasourceRepository, useEObject, useTranslation, VariableWrapper } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { inject, toRefs, ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useVariableRepository } from "org.eclipse.daanse.board.app.ui.vue.composables"
-import { cellColor, filterRows, ruleTexts, type CellColor } from './rules'
+import { columnsOf } from './columns'
+import { cellColor, compare, filterRows, ruleTexts, type CellColor } from './rules'
 
 const { wrapParameters } = useVariableRepository();
 const { t } = useTranslation('tableData');
@@ -208,7 +209,7 @@ const {
     headerBackground: computed(() => (settings.value?.headerBackground as any)?.value || 'var(--color-raised)'),
 });
 
-const { update } = useDatasourceRepository(datasourceId, 'DataTable', data)
+const { update, error } = useDatasourceRepository(datasourceId, 'DataTable', data)
 
 /**
  * The rows as they arrive, and the columns their first row names.
@@ -234,7 +235,10 @@ const hidden = computed<Set<string>>(() => {
     return new Set(Array.from(held as Iterable<string>))
 })
 
-const allColumns = computed<string[]>(() => Object.keys(rows.value[0] ?? {}))
+const allColumns = computed<string[]>(() => columnsOf(data.value))
+
+/** Which part of an answer of more than two axes the rows are; empty when they are all of it. */
+const slice = computed<string>(() => (Array.isArray(data.value?.slice) ? data.value.slice.join(' · ') : ''))
 
 /*
  * The colour of a cell (#1265): the table's colour rules first, in their
@@ -405,31 +409,22 @@ const onHeaderClick = (column: string) => {
               : { column, descending: false }
 }
 
-/*
- * Numbers by size, everything else as text.
- *
- * A column of counts sorted as text puts 100 before 99, which is the one
- * thing someone sorting a column of counts is trying to find out.
- */
-const compare = (left: unknown, right: unknown): number => {
+/* Empty cells first; the rest as the rules compare them. */
+const inOrder = (left: unknown, right: unknown): number => {
     if (left === right) return 0
     if (left === undefined || left === null) return -1
     if (right === undefined || right === null) return 1
-
-    const asNumbers = [Number(left), Number(right)]
-    if (asNumbers.every((value) => !Number.isNaN(value)) && String(left).trim() !== '' && String(right).trim() !== '') {
-        return asNumbers[0] - asNumbers[1]
-    }
-    return String(left).localeCompare(String(right), undefined, { numeric: true })
+    return compare(left, right)
 }
 
 const ordered = computed<Record<string, unknown>[]>(() => {
     const by = sortedBy.value
-    if (!sortable.value || !by) return shown.value
+    if (!sortable.value || !by || !allColumns.value.includes(by.column)) return shown.value
     /* Copied before sorting: the array is the store's answer, and the
       other readers of it did not ask for a new order. */
-    const sorted = [...shown.value].sort((a, b) => compare(a[by.column], b[by.column]))
-    return by.descending ? sorted.reverse() : sorted
+    // Rows that are equal keep the order they came in, either way.
+    const way = by.descending ? -1 : 1
+    return [...shown.value].sort((a, b) => way * inOrder(a[by.column], b[by.column]))
 })
 
 const page = ref(0)
@@ -441,11 +436,17 @@ const pageCount = computed(() =>
 /* A page that is no longer there - a smaller answer, a larger page size -
   lands on the last one rather than on nothing. */
 watch([pageCount, pageSize], () => {
+    // A request that failed has no pages at all; the next answer has them again.
+    if (!allColumns.value.length) return
     if (page.value > pageCount.value - 1) page.value = pageCount.value - 1
 })
 
-/* A new answer is read from the top. */
-watch(rows, () => {
+/*
+ * Another table is read from the top. The same one asked again - a source
+ * that polls - is not: it took the reader back to page 1 every few seconds.
+ */
+const columnsSeen = computed<string>((before) => allColumns.value.join('\u0000') || (before ?? ''))
+watch([datasourceId, columnsSeen], () => {
     page.value = 0
 })
 
@@ -493,8 +494,8 @@ const lastShown = computed(() => Math.min((page.value + 1) * pageSize.value, ord
 <template>
     <div class="table_container" @click="emitClick" @contextmenu.prevent="emitRightClick">
         <!-- The rows scroll, the pager below them does not. -->
-        <div ref="scroller" class="table_scroll">
-            <table class="table" :style="{ '--header-background': headerBackground, ...markColours }">
+        <div ref="scroller" v-show="!error" class="table_scroll">
+            <table class="table" :style="{ '--header-background': headerBackground, '--header-text': textOn(headerBackground), ...markColours }">
                 <thead v-if="showHeader">
                     <tr>
                         <th
@@ -510,7 +511,9 @@ const lastShown = computed(() => Math.min((page.value + 1) * pageSize.value, ord
                                       ? 'none'
                                       : undefined
                             "
+                            :tabindex="sortable ? 0 : undefined"
                             @click="onHeaderClick(column)"
+                            @keydown.enter.space.prevent="onHeaderClick(column)"
                             @contextmenu.prevent="emitColumnRightClick(column)"
                         >
                             {{ column }}
@@ -546,6 +549,13 @@ const lastShown = computed(() => Math.min((page.value + 1) * pageSize.value, ord
                 </tbody>
             </table>
         </div>
+
+        <!-- A refused query: the server's reason instead of an empty table. -->
+        <p v-if="error" class="failed" role="alert">{{ t('Widget.failed', { error }) }}</p>
+        <!-- An answer without rows, or none a filter lets through: said, where it was a blank tile. -->
+        <p v-else-if="data && !shown.length" class="slice" role="status">{{ rows.length ? t('Widget.allFiltered') : t('Widget.noRows') }}</p>
+        <!-- An answer of more than two axes: which part of it these rows are. -->
+        <p v-else-if="slice" class="slice">{{ t('Widget.slice', { slice }) }}</p>
 
         <!-- Only where a page size says there are pages at all. -->
         <nav v-if="pageSize > 0" class="pagination" :aria-label="t('Pager.label')">
@@ -633,6 +643,7 @@ const lastShown = computed(() => Math.min((page.value + 1) * pageSize.value, ord
     text-align: left;
     font-weight: 600;
     background: var(--header-background, var(--color-raised));
+    color: var(--header-text, var(--color-fg));
     border-bottom: 1px solid var(--color-divider);
     cursor: pointer;
     white-space: nowrap;
@@ -712,6 +723,19 @@ const lastShown = computed(() => Math.min((page.value + 1) * pageSize.value, ord
 .table_container .pagination button:disabled {
     opacity: 0.4;
     cursor: default;
+}
+
+.failed,
+.slice {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 6px 10px;
+    font-size: var(--text-sm);
+    color: var(--color-dim);
+}
+
+.failed {
+    color: var(--color-err);
 }
 
 .loading {

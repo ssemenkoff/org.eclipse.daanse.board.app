@@ -46,28 +46,18 @@ export class KpiStore extends BaseDatasource {
     this.kpis = configuration.kpis
   }
 
+  /* What goes wrong is said: a widget shows the reason, where an empty answer left an empty table. */
   async getData(type: string): Promise<any> {
-    try {
-      const connection = this.connectionRepository.getConnection(
-        this.connection,
-      ) as any
-
-      let kpis = await this.getKpis()
-      kpis = kpis.filter((kpi: any) =>
-        this.kpis.some((k: any) => k === kpi.KPI_NAME),
-      )
-      return this.getKpiData(kpis)
-    } catch (e: any) {
-      console.warn('Error retriving selected kpis', e.name)
-      return null
-    }
+    const kpis = await this.getKpis()
+    // Nothing picked leaves nothing out: the settings form names none, and a board saved with it showed them all.
+    const picked = this.kpis?.length ? kpis.filter((kpi: any) => this.kpis.includes(kpi.KPI_NAME)) : kpis
+    return this.getKpiData(picked)
   }
 
   async getOriginalData() {
     try {
       const kpis = await this.getKpis()
-      console.log('Retrieved KPIs:', kpis)
-      return this.getKpiData(kpis)
+      return await this.getKpiData(kpis)
     } catch (e: any) {
       console.warn('Error retriving all kpis', e.name)
       return null
@@ -89,122 +79,117 @@ export class KpiStore extends BaseDatasource {
   }
 
   private async getKpiData(kpis: any[]): Promise<any> {
-    let response = null
+    let response: any[] = []
 
-    try {
-      const connection = this.connectionRepository.getConnection(
-        this.connection,
-      ) as any
+    const connection = this.connectionRepository.getConnection(
+      this.connection,
+    ) as any
 
-      // kpis = kpis.filter(kpi => kpi.CUBE_NAME === cube)
+    // kpis = kpis.filter(kpi => kpi.CUBE_NAME === cube)
 
-      kpis.forEach(kpi => {
-        if (!kpi.KPI_GUID) {
-          kpi.KPI_GUID = `${kpi.KPI_NAME}_${this.generateGuid()}`
-        }
+    kpis.forEach(kpi => {
+      if (!kpi.KPI_GUID) {
+        kpi.KPI_GUID = `${kpi.KPI_NAME}_${this.generateGuid()}`
+      }
+    })
+
+    if (kpis.length > 0) {
+      let withPart = 'WITH '
+
+      const kpiSets = kpis
+        .map((kpi, index) => {
+          let members = []
+
+          members.push(
+            `MEMBER [Measures].[${kpi.KPI_GUID}_Value] AS ${kpi.KPI_VALUE}`,
+          )
+
+          if (kpi.KPI_GOAL) {
+            members.push(
+              `MEMBER [Measures].[${kpi.KPI_GUID}_Goal] AS ${kpi.KPI_GOAL}`,
+            )
+          }
+
+          if (kpi.KPI_STATUS) {
+            members.push(
+              `MEMBER [Measures].[${kpi.KPI_GUID}_Status] AS ${kpi.KPI_STATUS}`,
+            )
+          }
+
+          if (kpi.KPI_TREND) {
+            members.push(
+              `MEMBER [Measures].[${kpi.KPI_GUID}_Trend] AS ${kpi.KPI_TREND}`,
+            )
+          }
+
+          return members.join('\n            ')
+        })
+        .join('\n')
+
+      withPart += kpiSets
+
+      const measures = kpis
+        .map((kpi, index) => {
+          let measuresList = [`[Measures].[${kpi.KPI_GUID}_Value]`]
+
+          if (kpi.KPI_GOAL) {
+            measuresList.push(`[Measures].[${kpi.KPI_GUID}_Goal]`)
+          }
+
+          if (kpi.KPI_STATUS) {
+            measuresList.push(`[Measures].[${kpi.KPI_GUID}_Status]`)
+          }
+
+          if (kpi.KPI_TREND) {
+            measuresList.push(`[Measures].[${kpi.KPI_GUID}_Trend]`)
+          }
+
+          return measuresList.join(', ')
+        })
+        .join(', ')
+
+      const mdxQuery = `
+        ${withPart}
+        SELECT {${measures}} ON COLUMNS FROM [${this.cube}]
+      `
+
+      const mdxResponse = await connection.fetch({
+        data: { mdx: mdxQuery },
+        format: 'Tabular',
       })
 
-      if (kpis.length > 0) {
-        let withPart = 'WITH '
+      const rowset = mdxResponse.Body?.ExecuteResponse?.return?.root?.row
 
-        const kpiSets = kpis
-          .map((kpi, index) => {
-            let members = []
+      // Transform the response to have one row per KPI
+      if (rowset) {
+        const kpiResults = kpis.map((kpi, index) => {
+          // Find the keys in the rowset that correspond to this KPI
+          const valueKey = findMatchingKey(rowset, `${kpi.KPI_GUID}_Value`)
+          const goalKey = kpi.KPI_GOAL
+            ? findMatchingKey(rowset, `${kpi.KPI_GUID}_Goal`)
+            : null
+          const statusKey = kpi.KPI_STATUS
+            ? findMatchingKey(rowset, `${kpi.KPI_GUID}_Status`)
+            : null
+          const trendKey = kpi.KPI_TREND
+            ? findMatchingKey(rowset, `${kpi.KPI_GUID}_Trend`)
+            : null
 
-            members.push(
-              `MEMBER [Measures].[${kpi.KPI_GUID}_Value] AS ${kpi.KPI_VALUE}`,
-            )
-
-            if (kpi.KPI_GOAL) {
-              members.push(
-                `MEMBER [Measures].[${kpi.KPI_GUID}_Goal] AS ${kpi.KPI_GOAL}`,
-              )
-            }
-
-            if (kpi.KPI_STATUS) {
-              members.push(
-                `MEMBER [Measures].[${kpi.KPI_GUID}_Status] AS ${kpi.KPI_STATUS}`,
-              )
-            }
-
-            if (kpi.KPI_TREND) {
-              members.push(
-                `MEMBER [Measures].[${kpi.KPI_GUID}_Trend] AS ${kpi.KPI_TREND}`,
-              )
-            }
-
-            return members.join('\n            ')
-          })
-          .join('\n')
-
-        withPart += kpiSets
-
-        const measures = kpis
-          .map((kpi, index) => {
-            let measuresList = [`[Measures].[${kpi.KPI_GUID}_Value]`]
-
-            if (kpi.KPI_GOAL) {
-              measuresList.push(`[Measures].[${kpi.KPI_GUID}_Goal]`)
-            }
-
-            if (kpi.KPI_STATUS) {
-              measuresList.push(`[Measures].[${kpi.KPI_GUID}_Status]`)
-            }
-
-            if (kpi.KPI_TREND) {
-              measuresList.push(`[Measures].[${kpi.KPI_GUID}_Trend]`)
-            }
-
-            return measuresList.join(', ')
-          })
-          .join(', ')
-
-        const mdxQuery = `
-          ${withPart}
-          SELECT {${measures}} ON COLUMNS FROM [${this.cube}]
-        `
-
-        const mdxResponse = await connection.fetch({
-          data: { mdx: mdxQuery },
-          format: 'Tabular',
+          return {
+            name: kpi.KPI_NAME || `KPI ${index}`,
+            caption: kpi.KPI_CAPTION || `KPI Caption ${index}`,
+            displayFolder: kpi.KPI_DISPLAY_FOLDER || '',
+            value: valueKey ? rowset[valueKey] : null,
+            goal: goalKey ? rowset[goalKey] : null,
+            status: statusKey ? rowset[statusKey] : null,
+            trend: trendKey ? rowset[trendKey] : null,
+            parentKpiName: kpi.KPI_PARENT_KPI_NAME || null,
+            type: 'KPI',
+            children: [],
+          }
         })
-
-        const rowset = mdxResponse.Body?.ExecuteResponse?.return?.root?.row
-
-        // Transform the response to have one row per KPI
-        if (rowset) {
-          const kpiResults = kpis.map((kpi, index) => {
-            // Find the keys in the rowset that correspond to this KPI
-            const valueKey = findMatchingKey(rowset, `${kpi.KPI_GUID}_Value`)
-            const goalKey = kpi.KPI_GOAL
-              ? findMatchingKey(rowset, `${kpi.KPI_GUID}_Goal`)
-              : null
-            const statusKey = kpi.KPI_STATUS
-              ? findMatchingKey(rowset, `${kpi.KPI_GUID}_Status`)
-              : null
-            const trendKey = kpi.KPI_TREND
-              ? findMatchingKey(rowset, `${kpi.KPI_GUID}_Trend`)
-              : null
-
-            return {
-              name: kpi.KPI_NAME || `KPI ${index}`,
-              caption: kpi.KPI_CAPTION || `KPI Caption ${index}`,
-              displayFolder: kpi.KPI_DISPLAY_FOLDER || '',
-              value: valueKey ? rowset[valueKey] : null,
-              goal: goalKey ? rowset[goalKey] : null,
-              status: statusKey ? rowset[statusKey] : null,
-              trend: trendKey ? rowset[trendKey] : null,
-              parentKpiName: kpi.KPI_PARENT_KPI_NAME || null,
-              type: 'KPI',
-              children: [],
-            }
-          })
-          response = this.parseToKpiTable(kpiResults)
-        }
+        response = this.parseToKpiTable(kpiResults)
       }
-    } catch (e: any) {
-      console.log(e)
-      console.warn('Invalid resource URL', e.name)
     }
     return response
   }

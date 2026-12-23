@@ -28,7 +28,7 @@ import type { LayoutItem, StoredWidget } from 'org.eclipse.daanse.board.app.lib.
 import { useClipboardStore } from './useClipboardStore'
 import { cloneDeep } from 'lodash'
 import { EcoreUtil } from '@emfts/core'
-import type { DataSelection } from 'org.eclipse.daanse.board.app.lib.model.workspace'
+import type { DataSelection, Widget } from 'org.eclipse.daanse.board.app.lib.model.workspace'
 
 /**
  * @param gridSize how far apart the grid is, or 0 to place freely. Read on
@@ -207,6 +207,13 @@ export function useMoveableLayout(pageId: string = '', gridSize: () => number = 
   const copiedSelection = (selection: DataSelection | undefined): DataSelection | undefined =>
     selection ? (EcoreUtil.copy(selection as never) as unknown as DataSelection) : undefined
 
+  /*
+   * Settings as a stored board holds them. cloneDeep would carry a modelled
+   * object's adapters and container along, and its values are not where the
+   * paste looked for them - the copy came out empty.
+   */
+  const stored = (settings: unknown): Record<string, any> => JSON.parse(JSON.stringify(settings ?? {}))
+
   const copyWidget = (widgetId: string) => {
     const widget = board.widgets.value.find((w: { uid?: string }) => w.uid === widgetId)
     const layoutItem = board.layout.value.find((l: ILayoutItem) => l.id === widgetId)
@@ -216,8 +223,12 @@ export function useMoveableLayout(pageId: string = '', gridSize: () => number = 
       clipboardStore.copy(
         {
           type: widget.type as string,
-          config: cloneDeep(widget.config ?? {}) as StoredWidget['config'],
-          wrapperConfig: cloneDeep(widget.wrapperConfig ?? {}) as Record<string, any>,
+          config: {
+            ...stored(widget.config),
+            // The source is a reference on the widget; its id is how a widget is stored.
+            datasourceId: (widget as Partial<Widget>).datasource?.uid ?? (widget.config as any)?.datasourceId,
+          } as StoredWidget['config'],
+          wrapperConfig: stored(widget.wrapperConfig),
         },
         {
           x: layoutItem.x,
@@ -257,14 +268,15 @@ export function useMoveableLayout(pageId: string = '', gridSize: () => number = 
     const maxZ = Math.max(...board.layout.value.map((item: ILayoutItem) => item.z), 0)
 
     const copied = cloneDeep(clipboard.widget)
-    const settings = { ...(copied.config?.settings ?? {}), name: 'widget_' + newUid }
+    const config = { ...copied.config } as Record<string, any>
+    if (config.settings) config.settings = { ...config.settings, name: 'widget_' + newUid }
 
     history.record('layoutsBase:History.pasted', () => {
       const added = board.addWidget(
         {
           uid: newUid,
           type: copied.type,
-          config: { datasourceId: copied.config?.datasourceId, settings },
+          config: config as StoredWidget['config'],
           wrapperConfig: copied.wrapperConfig,
         },
         { ...clipboard.layout, id: newUid, x: at.x, y: at.y, z: maxZ + 1 },

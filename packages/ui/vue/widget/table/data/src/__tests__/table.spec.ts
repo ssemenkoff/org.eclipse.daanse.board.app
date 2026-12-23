@@ -41,6 +41,9 @@ const ROWS = [
   { datum: '2026-01-05', kasse: 'K3', besucher: 61 },
 ]
 
+/* Where the widget holds its answer, for a later one. */
+let answer: { value: unknown }
+
 vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal) => {
   const actual = (await importOriginal()) as any
   return {
@@ -48,6 +51,7 @@ vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal
     useTranslation: () => ({ t: (key: string) => key }),
     useVariableRepository: () => ({ wrapParameters: (params: any) => params }),
     useDatasourceRepository: (_id: any, _type: string, data: any) => {
+      answer = data
       data.value = { headers: Object.keys(ROWS[0]), items: ROWS, rows: [] }
       return { data, update: vi.fn(), callEvent: vi.fn() }
     },
@@ -256,6 +260,26 @@ describe('DataTableWidget', () => {
       expect(body(wrapper)[0][0]).toBe('2026-01-03')
     })
 
+    it('stays on its page when a polling source answers again, and starts over for another table', async () => {
+      const wrapper = show({ pageSize: 2 })
+      await flushPromises()
+      await wrapper.findAll('.pagination button')[1].trigger('click')
+      answer.value = { headers: Object.keys(ROWS[0]), items: ROWS.map((row) => ({ ...row })), rows: [] }
+      await flushPromises()
+      expect(body(wrapper)[0][0]).toBe('2026-01-02')
+
+      // One request that fails in between is no other table.
+      answer.value = null as never
+      await flushPromises()
+      answer.value = { headers: Object.keys(ROWS[0]), items: ROWS, rows: [] }
+      await flushPromises()
+      expect(body(wrapper)[0][0]).toBe('2026-01-02')
+
+      answer.value = { headers: ['n'], items: [1, 2, 3, 4].map((n) => ({ n })), rows: [] }
+      await flushPromises()
+      expect(body(wrapper)[0][0]).toBe('1')
+    })
+
     it('stops at the last page', async () => {
       const wrapper = show({ pageSize: 4 })
       await flushPromises()
@@ -419,5 +443,45 @@ describe('DataTableWidget', () => {
 
       expect(headers(wrapper)).toEqual(['datum', 'besucher'])
     })
+  })
+})
+
+describe('a table somebody relies on', () => {
+  it('leaves rows that are equal in their order, and forgets a sort of a column that went', async () => {
+    const wrapper = show({ sortable: true })
+    await flushPromises()
+    const kasse = wrapper.findAll('thead th')[1]
+    await kasse.trigger('click')
+    await kasse.trigger('click')
+    expect(body(wrapper).map((row) => row[2])).toEqual(['8', '61', '99', '7', '100', '42'])
+
+    answer.value = { headers: ['datum', 'besucher'], items: ROWS.map(({ datum, besucher }) => ({ datum, besucher })), rows: [] }
+    await nextTick()
+    expect(body(wrapper).map((row) => row[1])).toEqual(ROWS.map((row) => String(row.besucher)))
+  })
+
+  it('sorts from the keyboard', async () => {
+    const wrapper = show({ sortable: true })
+    await flushPromises()
+    const header = wrapper.findAll('thead th')[2]
+    expect(header.attributes('tabindex')).toBe('0')
+    await header.trigger('keydown', { key: 'Enter' })
+    expect(body(wrapper)[0][2]).toBe('7')
+    expect(show({}).findAll('thead th')[2].attributes('tabindex')).toBeUndefined()
+  })
+
+  it('says why it is empty', async () => {
+    const wrapper = show({ filterRules: [{ column: 'gone', condition: 'equals', value: '1' }] })
+    await flushPromises()
+    expect(wrapper.find('[role=status]').text()).toBe('Widget.allFiltered')
+    answer.value = { headers: ['datum'], items: [], rows: [] }
+    await nextTick()
+    expect(wrapper.find('[role=status]').text()).toBe('Widget.noRows')
+  })
+
+  it('writes on its header in a colour that can be read there', async () => {
+    const wrapper = show({ headerBackground: { value: '#ffd54f', type: 'VARIABLEWRAPPER' } })
+    await flushPromises()
+    expect(wrapper.find('table').attributes('style')).toContain('--header-text: #1a1a1a')
   })
 })

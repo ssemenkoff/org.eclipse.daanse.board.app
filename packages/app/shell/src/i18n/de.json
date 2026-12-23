@@ -57,6 +57,7 @@
     "widget": "Widget",
     "section": "Abschnitt {{n}}",
     "boardSize": "{{width}} × {{height}} px, wie im Board",
+    "changed": "Einstellungen geändert",
     "boardSizeUnknown": "Größe des Boards nicht bekannt",
     "previewSize": "Vorschaugröße",
     "sizeBoard": "Boardgröße",

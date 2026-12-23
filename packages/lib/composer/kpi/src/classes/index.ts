@@ -71,13 +71,11 @@ export class KpiComposer extends BaseDatasource implements QueryDescribing {
           throw new Error('DatasourceRepository is not provided to DataSource Classes')
         }
         const datasourceInstance = datasourceRepository.getDatasource(datasourceId)
-        return await datasourceInstance.getOriginalData()
+        return await datasourceInstance.getData('DataTable')
       })
 
     const datasourceResults = await Promise.all(dataPromises)
-    console.log('Datasource results:', datasourceResults)
     const mergedData = this.mergeKpiData(datasourceResults)
-    console.log('Merged KPI data:', mergedData)
 
     // if (type === 'KPI') {
     //   return this.compose(mergedData)
@@ -90,27 +88,29 @@ export class KpiComposer extends BaseDatasource implements QueryDescribing {
     return this.getData('KPI')
   }
 
-  private mergeKpiData(dataArrays: any[]): any[] {
+  /** `within` a folder a KPI is where it belongs; its own word for the folder counts only outside of all. */
+  private mergeKpiData(dataArrays: any[], within = false): any[] {
     const merged: any[] = []
     const folderMap = new Map<string, any>()
 
     dataArrays.forEach(data => {
       if (Array.isArray(data)) {
         data.forEach(item => {
-        console.log('Processing item:', item)
           if (item.type === 'Folder') {
             // Merge folders with same displayFolder
             const folderKey = item.displayFolder || item.name || 'Default'
             if (folderMap.has(folderKey)) {
               const existingFolder = folderMap.get(folderKey)
-              existingFolder.children = [...(existingFolder.children || []), ...(item.children || [])]
+              existingFolder.children = this.mergeKpiData([existingFolder.children || [], item.children || []], true)
             } else {
-              folderMap.set(folderKey, { ...item })
-              merged.push(item)
+              // One copy, in the result and in the map: a second source adds to what is shown.
+              const folder = { ...item, children: [...(item.children || [])] }
+              folderMap.set(folderKey, folder)
+              merged.push(folder)
             }
           } else {
             // Handle KPI items
-            if (item.displayFolder && typeof item.displayFolder === 'string' && item.displayFolder.trim() !== '') {
+            if (!within && item.displayFolder && typeof item.displayFolder === 'string' && item.displayFolder.trim() !== '') {
               // Find or create folder for this KPI
               let folder = Array.from(folderMap.values()).find(f => f.displayFolder === item.displayFolder)
               if (!folder) {

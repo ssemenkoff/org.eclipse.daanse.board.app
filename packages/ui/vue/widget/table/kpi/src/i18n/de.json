@@ -1,6 +1,8 @@
 {
   "Widget": {
-    "name": "KPI-Tabelle"
+    "name": "KPI-Tabelle",
+    "failed": "Die Abfrage ist fehlgeschlagen: {{error}}",
+    "noKpis": "Diese Datenquelle enthält keine Kennzahlen. Wählen Sie eine KPI-Quelle."
   },
   "Form": {
     "marksGroup": "Kennzeichen",

@@ -11,7 +11,7 @@ Contributors:
     Smart City Jena
 -->
 <script lang="ts" setup>
-import { useDatasourceRepository, useEObject, VariableWrapper } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { useDatasourceRepository, useEObject, useTranslation, VariableWrapper } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { inject, toRefs, ref, watch, computed, provide, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useVariableRepository } from "org.eclipse.daanse.board.app.ui.vue.composables"
@@ -108,11 +108,9 @@ onMounted(() => {
 });
 
 const {
-    showParentChild,
-    showFolders
+    headerBackground
 } = wrapParameters({
-    showParentChild: computed(() => settings.value?.showParentChild ?? false),
-    showFolders: computed(() => settings.value?.showFolders ?? false),
+    headerBackground: computed(() => (settings.value?.headerBackground as any)?.value || 'var(--color-raised)'),
 });
 
 const statusVisualType = computed(() => {
@@ -126,10 +124,12 @@ const trendVisualType = computed(() => {
 
 provide('statusVisualType', statusVisualType);
 provide('trendVisualType', trendVisualType);
-const { update } = useDatasourceRepository(datasourceId, 'DataTable', data)
+const { t } = useTranslation('tableKpi')
+const { update, error } = useDatasourceRepository(datasourceId, 'DataTable', data)
 
 const parsedTableData = computed(() => {
-    if (!data.value) return null;
+    // A list of indicators; the answer of any other source - a table of rows - holds none.
+    if (!Array.isArray(data.value)) return null;
 
     let result = data.value;
 
@@ -162,57 +162,34 @@ function flattenFolders(items: any[]): any[] {
     return flattened;
 }
 
+/* Every indicator on one level of its folder, the parents before their children. Folders stay, at any depth. */
 function flattenParentChild(items: any[]): any[] {
-    const flattened: any[] = [];
-
-    function extractItems(items: any[]) {
-        items.forEach(item => {
-            if (item.type === 'Folder') {
-                // Keep folder structure but flatten its contents
-                flattened.push({
-                    ...item,
-                    children: item.children ? extractItemsFromChildren(item.children) : []
-                });
-            } else {
-                // Add the item itself
-                flattened.push({
-                    ...item,
-                    children: [] // Remove children to flatten hierarchy
-                });
-                // Add all children as separate items
-                if (item.children && item.children.length > 0) {
-                    flattened.push(...extractItemsFromChildren(item.children));
-                }
-            }
-        });
-    }
-
-    function extractItemsFromChildren(children: any[]): any[] {
-        const result: any[] = [];
-        children.forEach(child => {
-            result.push({
-                ...child,
-                children: [] // Remove children to flatten hierarchy
-            });
-            if (child.children && child.children.length > 0) {
-                result.push(...extractItemsFromChildren(child.children));
-            }
-        });
-        return result;
-    }
-
-    extractItems(items);
-    return flattened;
+    return items.flatMap(item => {
+        const below = flattenParentChild(item.children ?? []);
+        return item.type === 'Folder' ? [{ ...item, children: below }] : [{ ...item, children: [] }, ...below];
+    });
 }
 
 </script>
 <template>
     <div class="w-full h-full" @click="emitClick" @contextmenu.prevent="emitRightClick">
-        <KpiTable :tableData="parsedTableData" />
+        <p v-if="error" class="note note--err" role="alert">{{ t('Widget.failed', { error }) }}</p>
+        <p v-else-if="data && !parsedTableData?.length" class="note" role="status">{{ t('Widget.noKpis') }}</p>
+        <KpiTable v-else :tableData="parsedTableData ?? []" :headerBackground="headerBackground || undefined" />
     </div>
 </template>
 
 <style scoped>
+.note {
+    margin: 12px;
+    font-size: var(--text-sm);
+    color: var(--color-dim);
+}
+
+.note--err {
+    color: var(--color-err);
+}
+
 .filters {
     display: grid;
     grid-template-columns: 1fr 1fr 1fr 1fr;
