@@ -32,3 +32,18 @@ export function paletteColour(palette: unknown, chartType: string, seriesIndex: 
   }
   return colours[seriesIndex % colours.length]
 }
+
+/** The types drawn round a centre, which have no x and y axis. */
+export const isRound = (chartType: string): boolean => PER_SLICE.has(chartType) || chartType === 'radar'
+
+/*
+ * What a chart of slices is drawn with where nobody chose a colour. The
+ * source proposes one colour per series, and a pie has one series: every
+ * slice, and every entry of the legend, came out the same.
+ */
+const SLICES = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac']
+
+export function sliceColours(chartType: string, proposed: unknown, points: number): string[] | undefined {
+  if (!PER_SLICE.has(chartType) || Array.isArray(proposed)) return undefined
+  return Array.from({ length: Math.max(points, 1) }, (_, i) => SLICES[i % SLICES.length]!)
+}

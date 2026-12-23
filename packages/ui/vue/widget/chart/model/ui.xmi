@@ -45,8 +45,6 @@ from, so they still come from the hand-written component beside this.
         <values>doughnut</values>
         <values>radar</values>
         <values>polarArea</values>
-        <values>scatter</values>
-        <values>bubble</values>
       </fields>
       <!-- Only bars have an orientation -->
       <fields xsi:type="uimodel:SelectWidget"

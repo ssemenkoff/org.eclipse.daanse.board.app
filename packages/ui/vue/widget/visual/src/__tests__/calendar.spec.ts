@@ -47,6 +47,11 @@ describe('the calendar', () => {
     expect(drawn.calendar[0].dayLabel.firstDay).toBe(1)
   })
 
+  it('finds the day among the levels of a crossed label, whichever comes first', () => {
+    const table = { headers: ['Caption', 'Sales'], rows: [['December 5, 2012 - Bikes', 4], ['Bikes - December 6, 2012', 3]] }
+    expect(option('calendar', table).series[0].data).toEqual([['2012-12-05', 4], ['2012-12-06', 3]])
+  })
+
   it('names months in the language of the board', () => {
     const table = { headers: ['Day', 'Visits'], rows: [['2024-03-01', 1]] }
     expect(option('calendar', table, { locale: 'de' }).calendar[0].monthLabel.nameMap[2]).toMatch(/^Mär/)

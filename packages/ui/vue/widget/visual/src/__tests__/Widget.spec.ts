@@ -18,6 +18,10 @@ import { EVENT_ACTIONS_REGISTRY } from 'org.eclipse.daanse.board.app.lib.api.eve
 import { identifiers } from 'org.eclipse.daanse.board.app.lib.core'
 import { VariableWrapper } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import VisualWidget from '../VisualWidget.vue'
+import VisualChart from '../VisualChart.vue'
+import { draw } from '../drawing'
+import { asTable } from '../table'
+import { LOOK } from './fixtures'
 import { VisualSettingsImpl } from '../gen/VisualSettingsImpl'
 import { VisualwidgetsPackage } from '../gen/VisualwidgetsPackage'
 import { VisualKind } from '../gen/VisualKind'
@@ -46,6 +50,7 @@ let answered: unknown = null
 let held: { value: unknown } | undefined
 let holdBack = false
 let loading: { value: boolean } | undefined
+let failure: { value: string | null } | undefined
 
 vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
@@ -62,7 +67,8 @@ vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal
           loading!.value = false
         })
       }
-      return { update: vi.fn(), loading, error: ref(null) }
+      failure = ref<string | null>(null)
+      return { update: vi.fn(), loading, error: failure }
     },
   }
 })
@@ -70,6 +76,7 @@ vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal
 /* jsdom has neither a canvas nor WebGL: the chart is a recorder. */
 const chart = {
   setOption: vi.fn(),
+  getOption: () => ({}),
   dispatchAction: vi.fn(),
   resize: vi.fn(),
   dispose: vi.fn(),
@@ -543,6 +550,22 @@ describe('the visual widget that compares', () => {
     expect(titles(wrapper).slice(0, 2)).toEqual(['Compare.a: Drink', 'Compare.b: Food'])
   })
 
+  it('says that nothing changed where all of it is hidden as unchanged', async () => {
+    const settings = new VisualCompareSettingsImpl()
+    settings.hideUnchanged = true
+    settings.threshold = 1000000
+    const wrapper = await compareWith(settings)
+    expect(wrapper.find('.compare__problem').text()).toBe('Problem.unchanged')
+  })
+
+  it('names a failed query instead of asking for a source', async () => {
+    const wrapper = await compareWith()
+    held!.value = null
+    failure!.value = '503'
+    await flushPromises()
+    expect(wrapper.find('.compare__problem').text()).toContain('Problem.failed')
+  })
+
   it('starts as a comparison without settings, and says why it compares nothing', async () => {
     answered = { headers: ['Caption', 'Unit Sales'], rows: [['Drink', 1]] }
     // A default argument would stand in for undefined: none at all is null here.
@@ -552,4 +575,47 @@ describe('the visual widget that compares', () => {
   })
 })
 
+describe('an answer with more than two axes', () => {
+  it('is drawn as its first slice, and says which', async () => {
+    answered = { ...SALES, slice: ['Q1'] }
+    expect((await show()).find('.visual__slice').text()).toContain('Hint.slice')
+    answered = SALES
+    expect((await show()).find('.visual__slice').exists()).toBe(false)
+  })
+})
 
+describe('rings on screen', () => {
+  const look = { ...LOOK, kind: 'sunburst' as const }
+  const table = asTable({ headers: ['Caption', 'Units'], rows: [['Food - Baked Goods', 3], ['Drink - Alcoholic', 2]] })
+  const rings = async () => {
+    chart.setOption.mockClear()
+    const wrapper = mount(VisualChart, { props: { drawing: draw(table, look), look } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('stay as they are when the same answer comes again, and are written anew in another language', async () => {
+    const wrapper = await rings()
+    await wrapper.setProps({ drawing: draw(table, look) })
+    await flushPromises()
+    expect(chart.setOption).toHaveBeenCalledTimes(1)
+    const german = { ...look, locale: 'de' }
+    await wrapper.setProps({ drawing: draw(table, german), look: german })
+    await flushPromises()
+    expect(chart.setOption).toHaveBeenCalledTimes(2)
+  })
+
+  it('cut their labels to the thinner rings of a branch opened', async () => {
+    await rings()
+    const { formatter } = lastDrawn().media.find((media: { query: { minWidth?: number } }) => media.query.minWidth === 280).option.series[0].label
+    const piece = { name: 'Baked Goods', value: 3, data: { label: {} } }
+    const before = formatter(piece)
+    chart.resize.mockClear()
+    chart.dispatchAction.mockClear()
+    chart.handlers.sunburstRootToNode({ targetNode: { depth: 1, height: 2, getValue: () => 3 } })
+    expect(formatter(piece).length).toBeLessThan(before.length)
+    expect(chart.resize).toHaveBeenCalled()
+    // Before it is written anew, or the others stay dimmed.
+    expect(chart.dispatchAction).toHaveBeenCalledWith({ type: 'downplay' })
+  })
+})

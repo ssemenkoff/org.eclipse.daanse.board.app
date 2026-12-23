@@ -1,6 +1,8 @@
 {
   "Widget": {
-    "name": "Chart"
+    "slice": "Shows only {{slice}}: the answer has more than two axes.",
+    "name": "Chart",
+    "failed": "The query failed: {{error}}"
   },
   "Reference": {
     "section": "Reference lines & areas",

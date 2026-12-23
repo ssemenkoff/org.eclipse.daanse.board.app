@@ -12,6 +12,7 @@
  **********************************************************************/
 
 import { type Context, escape, type Drawing } from '../context'
+import { toNumber } from '../table'
 import { flowsOf, shownName, STAGE, type Flow } from '../flows'
 
 /** The widest a name beside the circle is drawn. */
@@ -76,7 +77,13 @@ function arcsOf(ties: Flow[]): string[] {
 
 export function chord(context: Context): Drawing {
   const ties = tiesOf(context)
-  if (!ties.length) return { problem: context.columns.numbers.length ? 'needsFlows' : 'needsNumbers' }
+  if (!ties.length) {
+    const { numbers } = context.columns
+    if (!numbers.length) return { problem: 'needsNumbers' }
+    // The query was right, its cells are empty: another query would not help.
+    const empty = context.table.rows.every((row) => numbers.every((column) => toNumber(row[column]) === null))
+    return { problem: empty ? 'noValues' : 'needsFlows' }
+  }
   const arcs = arcsOf(ties)
   const set = context.palette.set
   // A small tile has no room around the circle for names, and they would run off its edges; the tooltip names each arc.

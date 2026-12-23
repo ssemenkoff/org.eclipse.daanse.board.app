@@ -98,6 +98,12 @@ describe('the cube view', () => {
     expect(wrapper.findAll('.cube__title').map(t => t.text())).toEqual(['Time', 'Source', 'Route'])
   })
 
+  it('says so when an axis came back empty, rather than draw an empty box', () => {
+    const [across, ...others] = textbook.axes
+    const wrapper = mountCube({ cellset: { ...textbook, axes: [{ ...across!, positions: [] }, ...others], cells: {} } })
+    expect(wrapper.find('.cube__empty').exists()).toBe(true)
+  })
+
   it('says so when there is nothing to draw', () => {
     expect(mountCube({ cellset: null }).text()).toContain('There is no answer to draw.')
   })

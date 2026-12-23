@@ -31,7 +31,7 @@ Contributors:
 // base class instead, the chain reaches the compare settings while their base
 // is not yet initialised - the order the control widgets need too.
 import './gen/VisualwidgetsPackage'
-import { computed, inject, onBeforeUnmount, onMounted, ref, toRefs, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, provide, ref, toRefs, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDatasourceRepository, useEObject, useTranslation } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { DTimeline } from 'org.eclipse.daanse.board.app.ui.vue.controls'
@@ -48,6 +48,7 @@ import { asTable } from './table'
 import { kindOf, SMALL, SPATIAL, WORDS, type Drawing, type Look, type Word } from './drawing'
 import { cutOf, filmOf, gridOf } from './film'
 import VisualChart from './VisualChart.vue'
+import { PICTURED, pictureOf, type Pictured } from './picture'
 import VisualCompare from './VisualCompare.vue'
 import { COMPARE_BY, DIFF_TYPES, DISPLAYS, LAYOUTS, literalOf, type CompareLayout } from './compare'
 
@@ -165,7 +166,8 @@ const words = computed(() => Object.fromEntries(WORDS.map((word) => [word, t(`Wo
 
 /** The settings as every drawing reads them, before the size of the box it is drawn in is known. */
 const base = computed<Omit<Look, 'aspect' | 'small'>>(() => ({
-  kind: kindOf(setting('kind')),
+  // Taken out in the form, it is what the widget starts as: the model's default is 3D bars, which a family may not offer.
+  kind: kindOf(settings.value?.kind ? setting('kind') : (props.startKind ?? setting('kind'))),
   title: text('title'),
   palette: text('palette').toLowerCase(),
   valueColumn: text('valueColumn'),
@@ -192,6 +194,8 @@ const base = computed<Omit<Look, 'aspect' | 'small'>>(() => ({
 }))
 
 const table = computed(() => asTable(data.value))
+/* Drawn as it is, a slice looks like the whole answer: which one it is is said below it. */
+const slice = computed(() => table.value?.slice?.join(' · ') ?? '')
 
 /* ------------------------------------------------------------- compare */
 
@@ -228,6 +232,7 @@ function arrange(layout: CompareLayout) {
 /* The room the timeline and a repeated chart's own title take from the tile. */
 const TIMELINE = 32
 const HEADING = 22
+const NOTE = 20
 
 /*
  * The table cut first, into its periods and cells, which the size of each
@@ -239,7 +244,7 @@ const cut = computed(() => (props.compare ? null : cutOf(table.value, { ...base.
 const grid = computed(() => {
   const played = (cut.value?.frames.length ?? 0) > 1
   const repeated = (cut.value?.cells.length ?? 0) > 0
-  const room = height.value - (played ? TIMELINE : 0) - (repeated && base.value.title ? HEADING : 0)
+  const room = height.value - (slice.value ? NOTE : 0) - (played ? TIMELINE : 0) - (repeated && base.value.title ? HEADING : 0)
   return gridOf(Math.max(1, cut.value?.cells.length ?? 0), width.value, Math.max(0, room))
 })
 const look = computed<Look>(() => {
@@ -261,7 +266,8 @@ const periods = computed(() => film.value.frames)
 watch(
   () => periods.value.length,
   (length) => {
-    if (frame.value >= length) frame.value = 0
+    // None at all is an answer that failed: the next one goes on from the same period.
+    if (length && frame.value >= length) frame.value = 0
   },
 )
 watch(
@@ -276,7 +282,11 @@ const shown = computed<Drawing[]>(() => film.value.drawings[Math.min(frame.value
 const single = computed<Drawing | undefined>(() => (film.value.cells.length ? undefined : shown.value[0]))
 /* Said in words, one text per problem drawing.ts can name. i18n-keys: visual:Problem.* */
 const problemText = (drawing: Drawing | undefined) =>
-  drawing && 'problem' in drawing && !waiting.value ? t(`Problem.${drawing.problem}`) : ''
+  !drawing || !('problem' in drawing) || waiting.value
+    ? ''
+    : error.value
+      ? t('Problem.failed', { error: error.value })
+      : t(`Problem.${drawing.problem}`)
 
 /* --------------------------------------------------------------- events */
 
@@ -299,12 +309,24 @@ function emit(event: 'click' | 'right_click', params: { name?: string; value?: u
   })
 }
 
+const pictures = new Set<Pictured>()
+provide(PICTURED, pictures)
+
 class VisualWidgetApi extends VisualWidgetInterface {
   setKind(kind: string): void {
     if (config.value) config.value.kind = kindOf(kind).toUpperCase() as VisualSettings['kind']
   }
   refresh(): void {
     update(datasourceId.value, datasourceId.value)
+  }
+  exportAsImage(format?: string): void {
+    const type = format || 'image/png'
+    const picture = host.value && pictureOf(host.value, pictures, periods.value[frame.value])
+    if (!picture) return
+    const link = document.createElement('a')
+    link.href = picture.toDataURL(type)
+    link.download = `chart.${type.split('/')[1] || 'png'}`
+    link.click()
   }
 }
 const api = new VisualWidgetApi()
@@ -347,8 +369,9 @@ const columns = computed(() => `repeat(${grid.value.columns}, minmax(0, 1fr))`)
       :base="base"
       :settings="comparing"
       :width="width"
-      :height="height"
+      :height="Math.max(0, height - (slice ? NOTE : 0))"
       :waiting="waiting"
+      :error="error"
       @pick="pick"
       @layout="arrange"
       @click="(params, side) => emit('click', params, side)"
@@ -379,6 +402,7 @@ const columns = computed(() => `repeat(${grid.value.columns}, minmax(0, 1fr))`)
         <p v-if="film.hidden" class="visual__more">{{ t('Repeat.more', { count: film.hidden }) }}</p>
       </template>
     </div>
+    <p v-if="slice" class="visual__slice">{{ t('Hint.slice', { slice }) }}</p>
     <DTimeline
       v-if="!compare && periods.length > 1"
       v-model="frame"
@@ -388,7 +412,7 @@ const columns = computed(() => `repeat(${grid.value.columns}, minmax(0, 1fr))`)
       :interval="look.frameDuration"
       :compact="!!width && width < SMALL.width"
     />
-    <p v-if="!compare && spatial && single && !('problem' in single)" class="visual__hint" :class="{ 'visual__hint--raised': periods.length > 1 }">{{ t('Hint.turn') }}</p>
+    <p v-if="!compare && spatial && single && !('problem' in single)" class="visual__hint" :class="{ 'visual__hint--raised': periods.length > 1, 'visual__hint--above': slice }">{{ t('Hint.turn') }}</p>
   </div>
 </template>
 
@@ -463,6 +487,23 @@ const columns = computed(() => `repeat(${grid.value.columns}, minmax(0, 1fr))`)
   font-size: 0.6875rem;
   opacity: 0.45;
   pointer-events: none;
+}
+
+/* One line, whatever its length: the drawing above it is sized for that. */
+.visual__slice {
+  flex: none;
+  height: 20px;
+  margin: 0;
+  padding: 2px 8px 0;
+  font-size: 0.6875rem;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.visual__hint--above {
+  transform: translateY(-20px);
 }
 
 /* Above the timeline, when there is one: it would otherwise lie across the buttons. */

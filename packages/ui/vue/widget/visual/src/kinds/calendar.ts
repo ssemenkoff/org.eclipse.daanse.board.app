@@ -121,7 +121,8 @@ export function calendar(context: Context): Drawing {
   const days = new Map<string, number>()
   let dated = false
   for (const row of table.rows) {
-    const day = columns.labels.map((column) => dayOf(row[column])).find(Boolean)
+    // The label as it stands, else one of its levels: days crossed with products read as days either way round.
+    const day = columns.labels.map((column) => dayOf(row[column])).find(Boolean) ?? context.path(row).map(dayOf).find(Boolean)
     const amount = toNumber(row[value])
     dated ||= Boolean(day)
     if (!day || amount === null) continue

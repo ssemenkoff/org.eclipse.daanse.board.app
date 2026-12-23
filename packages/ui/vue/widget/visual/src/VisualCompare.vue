@@ -40,6 +40,8 @@ const props = defineProps<{
   height: number
   /** Whether the source is still on its way, when no problem is named yet. */
   waiting: boolean
+  /** Why the query failed, in the server's words. */
+  error?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -53,6 +55,9 @@ const { t } = useTranslation('visual')
 
 /* The bar the sides and the layout are picked on. */
 const BAR = 34
+/* The widget's own title over it, where the settings give one. */
+const HEADING = 28
+const above = computed(() => BAR + (props.base.title ? HEADING : 0))
 
 const comparison = computed(() => compare(props.table, props.settings))
 const layout = computed(() => props.settings.layout)
@@ -65,8 +70,8 @@ const panels = computed<('a' | 'b' | 'diff')[]>(() =>
  */
 const grid = computed(() =>
   props.settings.display === 'table'
-    ? { columns: panels.value.length, rows: 1, width: props.width / panels.value.length, height: Math.max(0, props.height - BAR) }
-    : gridOf(panels.value.length, props.width, Math.max(0, props.height - BAR)),
+    ? { columns: panels.value.length, rows: 1, width: props.width / panels.value.length, height: Math.max(0, props.height - above.value) }
+    : gridOf(panels.value.length, props.width, Math.max(0, props.height - above.value)),
 )
 const look = computed<Look>(() => {
   const cell = grid.value
@@ -96,7 +101,10 @@ const problemText = (panel: 'a' | 'b' | 'diff') => {
 }
 /* Without two parts there is nothing to compare: said once, in place of the panels. */
 const missing = computed(() => {
+  // Everything hidden as unchanged is an answer, not a missing source.
+  if (comparison.value && props.settings.hideUnchanged && !comparison.value.shown.rows.length && !props.waiting) return t('Problem.unchanged')
   if (comparison.value || props.waiting) return ''
+  if (props.error) return t('Problem.failed', { error: props.error })
   return props.table && props.table.rows.length ? t('Problem.needsSides') : t('Problem.noData')
 })
 
@@ -113,6 +121,7 @@ function swap() {
 
 <template>
   <div class="compare">
+    <p v-if="base.title" class="compare__heading" :title="base.title">{{ base.title }}</p>
     <div class="compare__bar">
       <template v-if="comparison">
         <label class="compare__side">
@@ -181,6 +190,19 @@ function swap() {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+.compare__heading {
+  flex: none;
+  height: 28px;
+  margin: 0;
+  padding: 6px 8px 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .compare__bar {

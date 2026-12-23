@@ -92,6 +92,8 @@ export type Problem =
   | 'noData'
   /** The query answered, but every cell in it is empty. */
   | 'noValues'
+  /** The source answered, with no row in it. */
+  | 'noRows'
   /** No column of numbers to draw. */
   | 'needsNumbers'
   /** A surface needs two rows and two columns to span. */
@@ -119,13 +121,42 @@ export type Problem =
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Option = Record<string, any>
 
-export type Drawing = { option: Option } | { cube: Cube } | { layers: Layers } | { problem: Problem }
+/** Called when a branch of rings was opened, with how many rings there are now and what they add up to. */
+export type Opened = (rings: number, total: number) => void
+
+export type Drawing = { option: Option; opened?: Opened } | { cube: Cube } | { layers: Layers } | { problem: Problem }
 
 
 /* ------------------------------------------------------------- shared */
 
 export const escape = (text: unknown) =>
   String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+
+function numberFormat(locale: string, digits: number): Intl.NumberFormat {
+  try {
+    return new Intl.NumberFormat(locale || undefined, { maximumFractionDigits: digits })
+  } catch {
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: digits })
+  }
+}
+
+/**
+ * How a value is written. Two decimals, and more only below one, where two
+ * say little: a share of 0.0009 is not 0, 0.0072 not 0.01, and 0.6012 not
+ * the same as 0.6006.
+ */
+export function numbersIn(locale: string): (value: number) => string {
+  const formatters = new Map<number, Intl.NumberFormat>()
+  const withDigits = (digits: number) => {
+    let formatter = formatters.get(digits)
+    if (!formatter) formatters.set(digits, (formatter = numberFormat(locale, digits)))
+    return formatter
+  }
+  return (value) => {
+    const size = Math.abs(value)
+    return withDigits(size > 0 && size < 1 ? Math.min(12, Math.max(4, Math.ceil(-Math.log10(size)) + 2)) : 2).format(value)
+  }
+}
 
 export class Context {
   readonly columns: Columns
@@ -161,13 +192,19 @@ export class Context {
      */
     this.ramp = sinks ? [...scale].reverse().slice(1) : this.palette.scale
     this.gap = isLight(this.text) ? 'rgba(18, 22, 30, 0.9)' : 'rgba(255, 255, 255, 0.9)'
-    let formatter: Intl.NumberFormat
-    try {
-      formatter = new Intl.NumberFormat(look.locale || undefined, { maximumFractionDigits: 2 })
-    } catch {
-      formatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
-    }
-    this.format = (value) => formatter.format(value)
+    this.format = numbersIn(look.locale)
+  }
+
+  /**
+   * The numbers of an axis, with the decimals its span needs: between 0.598
+   * and 0.602 two of them write every tick as 0.6.
+   */
+  ticks(min: number, max: number): (value: number) => string {
+    const span = max - min
+    const digits = span > 0 ? Math.min(8, Math.ceil(1 - Math.log10(span))) : 2
+    if (digits <= 2) return this.format
+    const formatter = numberFormat(this.look.locale, digits)
+    return (value) => formatter.format(value)
   }
 
   label(row: unknown[]): string {
@@ -288,6 +325,41 @@ export class Context {
     const name = this.look.small ? { name: '' } : {}
     return { nameTextStyle: { color: this.text }, axisLabel: { textStyle: { color: this.text } }, ...extra, ...name }
   }
+}
+
+/** Letters of Chinese, Japanese and Korean, and other full-width ones, take the room of two. */
+const WIDE_LETTER = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u
+
+/** How long a text is, in average letters. */
+export function lengthOf(text: string): number {
+  let length = 0
+  for (const letter of text) length += WIDE_LETTER.test(letter) ? 2 : 1
+  return length
+}
+
+/** As much of a text from its start as `room` average letters hold. */
+export function startOf(text: string, room: number): string {
+  let taken = ''
+  for (const letter of text) {
+    room -= WIDE_LETTER.test(letter) ? 2 : 1
+    if (room < 0) break
+    taken += letter
+  }
+  return taken
+}
+
+/**
+ * The longest name a 3D axis writes out; the tooltip has the whole of it.
+ * Cut in the middle, because the end of a crossjoined name is the level
+ * that tells two neighbours apart: "Non-Consuma…e - WA - F", not "Non-Consumable - WA -…".
+ */
+const LABEL_LENGTH = 22
+
+export function shorten(name: string): string {
+  if (lengthOf(name) <= LABEL_LENGTH) return name
+  const tail = Math.floor((LABEL_LENGTH - 1) / 2)
+  const end = [...startOf([...name].reverse().join(''), tail)].reverse().join('')
+  return `${startOf(name, LABEL_LENGTH - 1 - tail).trimEnd()}…${end.trimStart()}`
 }
 
 /** Labels along an axis of indices: every n-th, so that a long one stays readable. */

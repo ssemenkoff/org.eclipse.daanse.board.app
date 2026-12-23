@@ -58,6 +58,8 @@ import type { Cube } from './kinds/cube'
 type Handler = (params: { name?: string; value?: unknown }) => void
 
 export interface CubeView {
+  /** Draws at once, for a picture: a WebGL canvas is empty again after the frame it was drawn in. */
+  paint(): void
   show(cube: Cube): void
   resize(): void
   on(event: 'click' | 'contextmenu', handler: Handler): void
@@ -849,6 +851,7 @@ export function createCubeView(host: HTMLElement): CubeView {
   return {
     show: build,
     resize,
+    paint: () => renderer.render(scene, camera),
     on(event, handler) {
       handlers[event] = handler
     },

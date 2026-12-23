@@ -13,7 +13,8 @@
 
 import { columnNamed, toNumber } from '../table'
 import { brightness, isLight, withAlpha } from '../palettes'
-import { type Context, escape, type Drawing } from '../context'
+import { bounds } from './plain'
+import { type Context, escape, type Drawing, type Option } from '../context'
 
 /** A group's samples, and the row each came from - an outlier is named. */
 export interface Group {
@@ -99,10 +100,22 @@ export function summaryOf(values: number[]): {
   const reach = (q3 - q1) * 1.5
   const inside = sorted.filter((v) => v >= q1 - reach && v <= q3 + reach)
   return {
-    box: [inside[0] ?? q1, q1, median, q3, inside[inside.length - 1] ?? q3],
+    // A quartile between two values may lie beyond the last one inside: the whisker starts at the box, not within it.
+    box: [Math.min(q1, inside[0] ?? q1), q1, median, q3, Math.max(q3, inside[inside.length - 1] ?? q3)],
     beyond: sorted.filter((v) => v < q1 - reach || v > q3 + reach),
     range: [sorted[0], sorted[sorted.length - 1]],
   }
+}
+
+/** Boxes side by side, or one after the other, on one axis. */
+export function steadyBoxes(options: Option[]): void {
+  const values = options.flatMap((option) => [
+    ...(option.series?.[0]?.data ?? []).flat(),
+    ...(option.series?.[1]?.data ?? []).map((dot: { value: number[] }) => dot.value[1]),
+  ])
+  if (!values.length) return
+  const { min, max } = bounds(Math.min(...values), Math.max(...values))
+  for (const option of options) Object.assign(option.yAxis, { min, max })
 }
 
 export function boxplot(context: Context): Drawing {
@@ -127,6 +140,8 @@ export function boxplot(context: Context): Drawing {
       .map((sample) => ({ value: [index, sample.value], name: sample.label })),
   )
 
+  // Boxes of 0.601 and 0.602 stand on an axis that has to tell the two apart.
+  const written = context.ticks(Math.min(...summaries.map((each) => each.range[0])), Math.max(...summaries.map((each) => each.range[1])))
   const option = context.base()
   option.tooltip.trigger = 'item'
   option.tooltip.formatter = (p: { seriesType: string; dataIndex: number; name: string; value: number[] }) => {
@@ -164,7 +179,7 @@ export function boxplot(context: Context): Drawing {
     type: 'value',
     scale: true,
     splitNumber: look.small ? 3 : 5,
-    axisLabel: { color: context.text, formatter: (v: number) => format(v) },
+    axisLabel: { color: context.text, formatter: (v: number) => written(v) },
     splitLine: { lineStyle: { color: context.faint } },
   }
   option.series = [

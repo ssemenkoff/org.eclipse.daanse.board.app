@@ -18,7 +18,7 @@ import {
   RadialLinearScale, ArcElement, Filler
 } from 'chart.js';
 import annotationPlugin from 'chartjs-plugin-annotation';
-import { useDatasourceRepository, useEObject, useVariableRepository } from 'org.eclipse.daanse.board.app.ui.vue.composables'
+import { useDatasourceRepository, useEObject, useTranslation, useVariableRepository } from 'org.eclipse.daanse.board.app.ui.vue.composables'
 import { inject, computed, onMounted, onUnmounted, ref, toRefs, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ChartSettingsImpl } from './gen/ChartSettingsImpl';
@@ -31,7 +31,7 @@ import { EventActionsRegistry, EVENT_ACTIONS_REGISTRY } from 'org.eclipse.daanse
 import { ChartWidgetInterface } from './api/ChartWidgetInterface';
 import { isOn, numberOf, useThemeTokens } from './chartTheme';
 import { DTimeline } from 'org.eclipse.daanse.board.app.ui.vue.controls';
-import { paletteColour } from './palette';
+import { isRound, paletteColour, sliceColours } from './palette';
 
 const { wrapParameters } = useVariableRepository()
 
@@ -64,6 +64,24 @@ const pageId = (route.params.pageid as string) || '';
 const yAxisZoom = ref<{ min: number | null; max: number | null }>({ min: null, max: null });
 const chartRef = ref<any>(null);
 
+/* The chart on the ground it stands on: light text on a transparent one is lost on a white page. */
+function pictureOf(drawn: HTMLCanvasElement): HTMLCanvasElement {
+    const picture = document.createElement('canvas');
+    picture.width = drawn.width;
+    picture.height = drawn.height;
+    const context = picture.getContext('2d');
+    if (!context) return drawn;
+    let ground = '';
+    for (let at: HTMLElement | null = drawn; at && !ground; at = at.parentElement) {
+        const colour = getComputedStyle(at).backgroundColor;
+        if (colour && colour !== 'transparent' && !/,\s*0\)$/.test(colour)) ground = colour;
+    }
+    context.fillStyle = ground || '#fff';
+    context.fillRect(0, 0, picture.width, picture.height);
+    context.drawImage(drawn, 0, 0);
+    return picture;
+}
+
 class ChartWidgetApi extends ChartWidgetInterface {
     refresh(): void {
         update(datasourceId.value, datasourceId.value);
@@ -92,7 +110,7 @@ class ChartWidgetApi extends ChartWidgetInterface {
         if (chartRef.value && chartRef.value.chart) {
             const chartInstance = chartRef.value.chart;
             const type = format || 'image/png';
-            const base64 = chartInstance.toBase64Image(type);
+            const base64 = pictureOf(chartInstance.canvas).toDataURL(type);
             const a = document.createElement('a');
             a.href = base64;
             a.download = `chart.${type.split('/')[1] || 'png'}`;
@@ -139,7 +157,8 @@ watch(datasourceId, (newVal, oldVal) => {
   update(newVal, oldVal);
 })
 
-const { update } = useDatasourceRepository(datasourceId, "ChartData", data);
+const { t, language } = useTranslation('chart');
+const { update, error } = useDatasourceRepository(datasourceId, "ChartData", data);
 
 /*
  * The periods the composer cut the answer into, where its source said which
@@ -172,6 +191,8 @@ watch(
   },
   { immediate: true },
 )
+/* An answer with more than two axes is drawn as its first slice, which the chart itself does not tell. */
+const slice = computed(() => (Array.isArray(data.value?.slice) ? data.value.slice.join(' · ') : ''))
 /** What the chart shows now: the period on the timeline, or the whole answer. */
 const shownData = computed(() => {
   const all = frames.value
@@ -184,15 +205,20 @@ const shownData = computed(() => {
  * the highest: an axis that rescaled with each period would make a bar of
  * the same height mean another value.
  */
-const frameExtent = computed<{ min: number; max: number } | null>(() => {
+const frameExtentOf = (axisId: string): { min: number; max: number } | null => {
   const all = frames.value
   if (!all) return null
-  const values = all.flatMap((each: any) => (each.datasets ?? []).flatMap((dataset: any) => dataset.data ?? []))
+  // Which axis a series stands on; the first value axis unless its settings name another.
+  const axisOf = (index: number) => {
+    const own: any = seriesList().find((s: any) => firstSet(s.seriesIndex?.value) !== undefined && Number(s.seriesIndex.value) === index)
+    return own?.yAxisId?.value || 'y'
+  }
+  const values = all.flatMap((each: any) => (each.datasets ?? []).flatMap((dataset: any, index: number) => (axisOf(index) === axisId ? (dataset.data ?? []) : [])))
     .map(Number)
     .filter((value: number) => Number.isFinite(value))
   if (!values.length) return null
   return { min: Math.min(0, ...values), max: Math.max(0, ...values) }
-})
+}
 
 const chartComponent = computed(() => {
   // Check if we have mixed chart types (different types per series)
@@ -386,6 +412,7 @@ const chartData = computed(() => {
         seriesSettings?.backgroundColor?.value,
         fromPalette,
         settings.value?.backgroundColor?.value,
+        sliceColours(chartType, dataset.backgroundColor, Array.isArray(dataset.data) ? dataset.data.length : 0),
         dataset.backgroundColor,
       )
       const borderWidth = firstSet(
@@ -464,6 +491,10 @@ const chartData = computed(() => {
         // pie, doughnut, etc
         result = {
           ...result,
+          // A slice is a share of a whole: Chart.js would draw a loss as large as a gain of the same size.
+          ...(chartType === 'pie' || chartType === 'doughnut'
+            ? { data: dataset.data?.map((value: unknown) => (typeof value === 'number' && value < 0 ? null : value)) }
+            : {}),
         }
       }
 
@@ -497,6 +528,27 @@ const chartData = computed(() => {
 
   return dataCopy
 })
+
+/* Chart.js writes three decimals, which turns 0.0001 into 0. Anything else stays its own. */
+const tooltipLabel = (item: any): string | undefined => {
+  const value = typeof item.raw === 'number' ? item.raw : item.raw?.y
+  if (typeof value !== 'number' || value === 0 || Math.abs(value) >= 0.1) return undefined
+  const written = new Intl.NumberFormat(item.chart?.options?.locale, { maximumSignificantDigits: 3 }).format(value)
+  const name = item.dataset?.label
+  return name ? `${name}: ${written}` : written
+}
+
+/* As much of a name as an axis has room for; the tooltip has all of it. Whole, three long ones left no chart. */
+const LONGEST_NAME = 24
+const shortened = (label: unknown, longest = LONGEST_NAME): string => {
+  const text = String(label ?? '')
+  return text.length > longest ? `${text.slice(0, longest - 1).trimEnd()}…` : text
+}
+/* The names around a radar take their room from the radar itself: on a small tile long ones left none of it. */
+function aroundARadar(this: any, label: unknown): string {
+  const width = Number(this?.chart?.width)
+  return shortened(label, width > 0 ? Math.max(6, Math.min(LONGEST_NAME, Math.floor(width / 22))) : LONGEST_NAME)
+}
 
 const chartOptions = computed(() => {
   if (!settings.value) {
@@ -732,19 +784,31 @@ const chartOptions = computed(() => {
     ...(xTicksLimit > 0 ? { autoSkip: true, maxTicksLimit: xTicksLimit } : {}),
   }
 
+  /* The value axis of bars that lie down is the x axis. */
+  const lying = resolvedConfig.barOrientation.value === 'horizontal'
+  const sameInEveryPeriod = (axisId: string) => {
+    const extent = isStacked ? null : frameExtentOf(axisId)
+    return extent ? { suggestedMin: extent.min, suggestedMax: extent.max } : {}
+  }
+
   // Build scales configuration dynamically
   const scales: any = {
     y: {
       stacked: isStacked,
       // The same axis in every period of the timeline; stacked bars reach past the largest value and set their own.
-      ...(frameExtent.value && !isStacked ? { suggestedMin: frameExtent.value.min, suggestedMax: frameExtent.value.max } : {}),
+      ...(lying ? {} : sameInEveryPeriod('y')),
       title: {
         display: !!yAxisTitle,
         text: yAxisTitle,
         color: tokens.dim,
         font,
       },
-      ticks: { color: tokens.dim, font },
+      ticks: {
+        color: tokens.dim,
+        font,
+        // Of bars that lie down this axis has the names.
+        ...(lying ? { callback: function(this: any, value: any): string { return shortened(formatDate(this.getLabelForValue(value), dateFormat)) } } : {}),
+      },
       grid: {
         display: isOn(resolvedConfig.showHorizontalGrid.value),
         color: resolvedConfig.horizontalGridColor.value,
@@ -753,6 +817,7 @@ const chartOptions = computed(() => {
     },
     x: {
       stacked: isStacked,
+      ...(lying ? sameInEveryPeriod('y') : {}),
       title: {
         display: !!xAxisTitle,
         text: xAxisTitle,
@@ -770,7 +835,7 @@ const chartOptions = computed(() => {
         ...xTicks,
         callback: function(value: any, index: number, ticks: any[]): string {
           const label: any = (this as any).getLabelForValue(value)
-          return formatDate(label, dateFormat)
+          return shortened(formatDate(label, dateFormat))
         }
       }
     }
@@ -794,7 +859,7 @@ const chartOptions = computed(() => {
             callback: function(value: any, index: number, ticks: any[]): string {
               // Try to format as date if the value looks like a date
               const label: any = (this as any).getLabelForValue(value)
-              return formatDate(label, dateFormat)
+              return shortened(formatDate(label, dateFormat))
             }
           },
           // Position secondary axes at the top
@@ -811,6 +876,7 @@ const chartOptions = computed(() => {
         const axisTitle = yAxisTitles[axisId] ?? ''
         scales[axisId] = {
           type: 'linear', // Explicitly set the axis type
+          ...sameInEveryPeriod(axisId),
           title: {
             display: !!axisTitle,
             text: axisTitle,
@@ -834,12 +900,24 @@ const chartOptions = computed(() => {
   const barOrientation = resolvedConfig.barOrientation.value
   const indexAxis = barOrientation === 'horizontal' ? 'y' : 'x'
 
+  /*
+   * A pie or a doughnut has no axes, a radar and a polar area one that runs
+   * outwards. Given x and y, Chart.js drew an empty grid behind the slices.
+   */
+  const type = resolvedConfig.chartType?.value ?? 'bar'
+  const radial = {
+    r: { ticks: { color: tokens.dim, font, backdropColor: 'transparent' }, pointLabels: { color: tokens.dim, font, callback: aroundARadar }, grid: { color: resolvedConfig.horizontalGridColor.value }, angleLines: { color: resolvedConfig.verticalGridColor.value } },
+  }
+  const drawnScales = chartComponent.value === Bar || !isRound(type) ? scales : type === 'pie' || type === 'doughnut' ? {} : radial
+
   const options: any = {
     responsive: true,
+    // Numbers in the board's language, as every other widget writes them; left alone, Chart.js takes the browser's.
+    ...(language.value ? { locale: language.value } : {}),
     // The chart fills its widget rather than keeping a ratio of its own (#1275)
     maintainAspectRatio: false,
     indexAxis,
-    scales,
+    scales: drawnScales,
     plugins: {
       legend: {
         labels: {
@@ -857,9 +935,11 @@ const chartOptions = computed(() => {
         borderWidth: 1,
         titleFont: font,
         bodyFont: font,
+        callbacks: { label: tooltipLabel },
       },
       annotation: {
-        annotations
+        // A line at a value needs an axis to stand on; without one it ran across the slices.
+        annotations: chartComponent.value === Bar || !isRound(type) ? annotations : {}
       }
     }
   }
@@ -874,16 +954,18 @@ const chartOptions = computed(() => {
     <!-- daanse-widget: where the tokens of ui.vue.controls/src/widget-tokens.css
       apply on a page that embeds the widget without the board's stylesheet. -->
     <div style="position: relative; flex: 1; min-height: 0" @click="emitClick" @contextmenu.prevent="emitRightClick">
+      <p v-if="error" class="chart-failed" role="alert">{{ t('Widget.failed', { error }) }}</p>
       <component
         :is="chartComponent"
         :key="chartKey"
         id="my-chart-id"
         ref="chartRef"
-        v-if="chartData && chartOptions"
+        v-else-if="chartData && chartOptions"
         :options="chartOptions"
         :data="chartData"
       />
     </div>
+    <p v-if="slice && !error" class="chart-slice">{{ t('Widget.slice', { slice }) }}</p>
     <DTimeline
       v-if="periods.length > 1"
       v-model="frame"
@@ -894,3 +976,21 @@ const chartOptions = computed(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.chart-slice {
+  flex: none;
+  margin: 0;
+  padding: 2px 8px 4px;
+  color: var(--color-dim);
+  font-size: 0.75rem;
+}
+
+.chart-failed {
+  margin: 0;
+  padding: 8px;
+  color: var(--color-err);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+</style>

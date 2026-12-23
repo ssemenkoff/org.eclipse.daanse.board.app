@@ -18,6 +18,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
+import { shallowMount } from '@vue/test-utils'
 import {
   VisualCompareWidgetProvider,
   VisualFlowsWidgetProvider,
@@ -99,6 +100,11 @@ describe('the families of the visual widget', () => {
 
   it('draws with a component named after its type', () => {
     expect((make(VisualTimeWidgetProvider).component as { name?: string }).name).toBe('VisualTimeWidget')
+  })
+
+  it('hands on what the visual widget can do, so a page can save its picture', () => {
+    const view = shallowMount(make(VisualCompareWidgetProvider).component as never)
+    expect(typeof (view.vm as unknown as { exportAsImage?: unknown }).exportAsImage).toBe('function')
   })
 
   it('knows a drawing for every kind the model has, and no other', () => {

@@ -13,6 +13,7 @@
 
 
 import { describe, expect, it } from 'vitest'
+import { numbersIn } from '../context'
 import { homeOf, HOME_VIEW, shapeOf } from '../drawing'
 import { brightness, onDark, PALETTES } from '../palettes'
 import { LOOK, SALES, option, problem } from './fixtures'
@@ -48,6 +49,12 @@ describe('what every kind is drawn with', () => {
     expect(option('bars3d', SALES, { palette: 'aurora', textColor: '#eeeeee' }).visualMap.inRange.color).toEqual(onDark(PALETTES.aurora).scale)
   })
 
+  it('writes a small number with the digits it has, and a large one with two decimals', () => {
+    const table = { headers: ['Caption', 'Share'], rows: [['Drink', 0.0009], ['Food', 0.0072]] }
+    const write = option('bar', table, { locale: 'en' }).yAxis.axisLabel.formatter
+    expect([0, 0.0009, 0.0072, 0.005, 1234.567, 0.456].map(write)).toEqual(['0', '0.0009', '0.0072', '0.005', '1,234.57', '0.456'])
+  })
+
   it('gives a small tile a shorter scale', () => {
     expect(option('bars3d', SALES, { small: true }).visualMap.itemHeight).toBe(60)
     expect(option('bars3d', SALES).visualMap.itemHeight).toBe(120)
@@ -60,7 +67,9 @@ describe('what every kind is drawn with', () => {
   })
 
   it('tells drawings apart by their parts and how many of each, so a merge never keeps a part the new one lacks', () => {
-    expect(shapeOf({ series: [{}, {}], title: {} })).toBe(shapeOf({ title: { text: 'x' }, series: [{ a: 1 }, {}] }))
+    expect(shapeOf({ series: [{ data: [1] }, {}], title: { text: 'x' } })).toBe(shapeOf({ title: { text: 'y' }, series: [{ data: [1, 2] }, {}] }))
+    // What one said and the next does not mention would stay: the axis bounds a film had fixed.
+    expect(shapeOf({ yAxis: { max: 5 } })).not.toBe(shapeOf({ yAxis: { max: undefined } }))
     expect(shapeOf({ series: [{}, {}] })).not.toBe(shapeOf({ series: [{}] }))
     expect(shapeOf({ series: [{}], calendar: [{}] })).not.toBe(shapeOf({ series: [{}] }))
   })
@@ -82,5 +91,13 @@ describe('what every kind is drawn with', () => {
   it('says a query found nothing where every cell came back empty', () => {
     expect(problem('bars3d', { headers: ['C', 'a', 'b'], rows: [['x', null, null], ['y', null, null]] })).toBe('noValues')
     expect(LOOK.small).toBe(false)
+  })
+})
+
+describe('how a value is written', () => {
+  it('keeps the decimals of a small one, in the language given', () => {
+    const format = numbersIn('en')
+    expect([0.0187, 0.00005, 1234.567, 0].map(format)).toEqual(['0.0187', '0.00005', '1,234.57', '0'])
+    expect(numbersIn('de')(1234.567)).toBe('1.234,57')
   })
 })

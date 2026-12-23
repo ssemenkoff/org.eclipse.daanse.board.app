@@ -26,4 +26,13 @@ export abstract class VisualWidgetInterface extends WidgetActionInterfaceImpl {
   refresh(): void {
     throw new Error('refresh not implemented')
   }
+
+  /** Saves what is on screen as a picture. */
+  @WidgetAction({
+    eventType: 'visual.exportAsImage',
+    parameters: [{ name: 'format', type: 'string', label: 'visual:Action.format', optional: true }],
+  })
+  exportAsImage(format?: string): void {
+    throw new Error(`exportAsImage(${format}) not implemented`)
+  }
 }

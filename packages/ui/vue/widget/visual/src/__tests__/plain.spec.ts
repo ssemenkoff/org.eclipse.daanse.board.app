@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { draw, type Look } from '../drawing'
+import { draw, shapeOf, type Look } from '../drawing'
 import { steady } from '../film'
 import { nice } from '../kinds/plain'
 import { LOOK } from './fixtures'
@@ -41,6 +41,19 @@ describe('bars, lines and areas', () => {
     expect(option.series[0].data).toEqual([100, 400, -20])
     expect(option.series[1].data[2]).toBeNull()
     expect(Boolean(option.series[0].areaStyle)).toBe(kind === 'area')
+  })
+
+  it('tell an answer without rows from no answer', () => {
+    expect(draw(table([]), look('bar'))).toEqual({ problem: 'noRows' })
+    expect(draw(null, look('bar'))).toEqual({ problem: 'noData' })
+  })
+
+  it('are drawn afresh once the axis a film had fixed is free again', () => {
+    const [alone, played, next] = [draw(SALES, look('bar')), draw(SALES, look('bar')), draw(table([['Drink', 5, 6]]), look('bar'))]
+    steady('bar', [played, next])
+    expect(shapeOf(optionOf(played))).not.toBe(shapeOf(optionOf(alone)))
+    // From period to period the bars move.
+    expect(shapeOf(optionOf(played))).toBe(shapeOf(optionOf(next)))
   })
 
   it('name the problem where there is nothing to draw', () => {
@@ -79,5 +92,15 @@ describe('a pie', () => {
     const colour = (drawing: typeof a, name: string) => optionOf(drawing).series[0].data.find((slice: { name: string }) => slice.name === name).itemStyle.color
     expect(colour(a, 'Food')).toBe(colour(b, 'Food'))
     expect(colour(a, 'Drink')).not.toBe(colour(a, 'Food'))
+  })
+})
+
+describe('a pie with names beside it', () => {
+  const radius = (aspect: number, small = false) => parseInt(optionOf(draw(SALES, { ...look('pie'), aspect, small })).series[0].radius[1])
+  it('leaves them room on a tile no wider than it is tall', () => {
+    expect(radius(1)).toBeLessThan(radius(2))
+    // At the least width that is not a small tile a name has 80 pixels on either side.
+    expect(180 - (radius(1) / 100) * 180).toBeGreaterThan(80)
+    expect(radius(1, true)).toBe(72)
   })
 })

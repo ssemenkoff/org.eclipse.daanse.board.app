@@ -50,14 +50,16 @@ onMounted(async () => {
   composeByOptions.value = await ChartComposer.getHeaders(
     config.connectedDatasources || [],
     dsRepository,
+      config.composeBy,
   );
 });
 
-watch(() => config.connectedDatasources, async (newValue) => {
+watch([() => config.connectedDatasources, () => config.composeBy], async ([newValue]) => {
   composeByOptions.value =
     await ChartComposer.getHeaders(
       newValue || [],
       dsRepository,
+      config.composeBy,
     );
 });
 </script>

@@ -51,7 +51,8 @@ export function race(context: Context): Drawing {
     id: 'frame',
     type: 'text',
     right: 72,
-    bottom: track + 4,
+    // Above the numbers of the axis, which stand between the bars and the timeline.
+    bottom: track + 26,
     z: 100,
     silent: true,
     style: {
@@ -63,6 +64,10 @@ export function race(context: Context): Drawing {
       fill: withAlpha(context.text, 0.22),
     },
   })
+
+  // Beside the longest bar its value has to fit: 1,000,000,000,000 cut short reads as another number.
+  const widest = Math.max(...values.flat().map((value) => context.format(value).length))
+  const beside = Math.max(72, Math.ceil(widest * 7.5) + 14)
 
   const base = context.base()
   base.tooltip.trigger = 'item'
@@ -90,7 +95,7 @@ export function race(context: Context): Drawing {
         progress: { lineStyle: { color: accent }, itemStyle: { color: accent } },
         emphasis: { label: { color: context.text }, controlStyle: { color: accent, borderColor: accent } },
       },
-      grid: { left: 8, right: 72, top: look.title ? 44 : 16, bottom: track, containLabel: true },
+      grid: { left: 8, right: beside, top: look.title ? 44 : 16, bottom: track, containLabel: true },
       xAxis: {
         type: 'value',
         // The axis ends at the largest bar, wherever that is: its own label crowded the last round one.

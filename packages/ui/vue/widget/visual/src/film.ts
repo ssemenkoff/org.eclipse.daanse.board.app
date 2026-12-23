@@ -35,6 +35,10 @@ import type { Table } from './table'
 import { steadySankey } from './kinds/sankey'
 import { steadyTreemap } from './kinds/treemap'
 import { steadyAxes, steadyPies } from './kinds/plain'
+import { steadyWaterfall } from './kinds/waterfall'
+import { steadyBoxes } from './kinds/boxplot'
+import { steadyCandles } from './kinds/candlestick'
+import { steadyHeights } from './kinds/bars3d'
 
 /** Kinds that draw time themselves, or are drawn by three.js. */
 export const TIMELESS: ReadonlySet<Kind> = new Set<Kind>(['race', 'calendar', 'stream', 'cube', 'candlestick', 'sankey3d'])
@@ -68,6 +72,11 @@ const STEADY: Partial<Record<Kind, (options: Option[]) => void>> = {
   line: steadyAxes,
   area: steadyAxes,
   pie: steadyPies,
+  waterfall: steadyWaterfall,
+  boxplot: steadyBoxes,
+  candlestick: steadyCandles,
+  bars3d: steadyHeights,
+  surface: steadyHeights,
 }
 
 /** The labels of parts in the order they first come, across all the lists of them. */
@@ -110,7 +119,7 @@ export function cutOf(table: Table | null, look: Look): Cut | null {
 
 /** The drawings of a table, as it is cut: one per period and cell. */
 export function filmOf(table: Table | null, look: Look, cut = cutOf(table, look)): Film {
-  if (!cut) return { frames: [], cells: [], hidden: 0, drawings: [[{ problem: 'noData' }]] }
+  if (!cut) return { frames: [], cells: [], hidden: 0, drawings: [[draw(table, look)]] }
   const { frames, split, cells, hidden } = cut
   // A cell repeated gets its member as its title; the widget writes the chart's own title once, above them all.
   const drawings = frames.map((frame, at) => {

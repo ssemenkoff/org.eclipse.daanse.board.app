@@ -127,6 +127,21 @@ describe('the chart palette', () => {
   })
 })
 
+describe('a line at a value', () => {
+  it('is drawn over bars, not across the slices of a pie', async () => {
+    const lines = async (chartType: string) => {
+      const settings = settingsWith({ chartType })
+      settings.horizontalLines.add({ value: 65000, color: '#ff0000', width: 1 })
+      const { wrapper } = mountChart(settings)
+      await flushPromises()
+      const chart = wrapper.findAllComponents({ name: chartType })[0]
+      return Object.keys((chart.props('options') as any).plugins.annotation.annotations)
+    }
+    expect(await lines('bar')).toEqual(['hline_0'])
+    expect(await lines('pie')).toEqual([])
+  })
+})
+
 describe('paletteColour', () => {
   it('reads rgba() as one colour and repeats the list', () => {
     expect(paletteColour('rgba(0, 0, 0, 0.5), #fff', 'bar', 0, 3)).toBe('rgba(0, 0, 0, 0.5)')

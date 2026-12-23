@@ -26,7 +26,7 @@
     "frameDuration": "Zeit je Zeitraum (ms)",
     "displayGroup": "Anzeige",
     "showScale": "Werteskala zeigen",
-    "showLabels": "Namen zeigen",
+    "showLabels": "Namen und Werte zeigen",
     "timeline": "Zeit als Zeitleiste abspielen",
     "autoplay": "Von selbst abspielen",
     "repeatBy": "Diagramm wiederholen für jedes",
@@ -103,8 +103,14 @@
     "sideA": "der erste",
     "sideB": "der letzte"
   },
+  "Action": {
+    "format": "Bildformat, etwa image/png"
+  },
   "Problem": {
+    "unchanged": "Nichts hat sich um mehr als den Schwellenwert geändert.",
+    "failed": "Die Abfrage ist fehlgeschlagen: {{error}}",
     "noData": "Noch keine Daten. Geben Sie diesem Widget eine Quelle, die eine Tabelle liefert.",
+    "noRows": "Die Abfrage hat geantwortet, aber ohne eine einzige Zeile.",
     "noValues": "Die Abfrage hat geantwortet, aber jede Zelle darin ist leer.",
     "needsNumbers": "Die Tabelle hat keine Zahlenspalte zum Zeichnen.",
     "needsGrid": "Eine Fläche braucht mindestens zwei Zeilen und zwei Zahlenspalten.",
@@ -119,6 +125,7 @@
     "needsSides": "Nichts zu vergleichen: Die Tabelle braucht zwei Zeiträume oder zwei Elemente der Zeilen oder Spalten."
   },
   "Hint": {
+    "slice": "Zeigt nur {{slice}}: Die Antwort hat mehr als zwei Achsen.",
     "turn": "Ziehen zum Drehen, Scrollen zum Zoomen, Doppelklick zurück"
   },
   "Words": {

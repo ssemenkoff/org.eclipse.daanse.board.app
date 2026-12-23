@@ -42,6 +42,7 @@ vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal
       data.value = {
         labels: ['2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z', '2026-11-03T00:00:00Z'],
         datasets: [{ label: 'pF 30 cm', data: [3.9, 3.8, 3.9] }],
+        slice,
       }
       return { data, update: vi.fn() }
     },
@@ -77,10 +78,12 @@ const provide = {
   [identifiers.TINY_EMITTER as unknown as symbol]: { on() {}, off() {}, emit() {} },
 }
 
-async function chartOf(settings: ChartSettingsImpl) {
+let slice: string[] | undefined
+
+async function chartOf(settings: ChartSettingsImpl, more: Record<string, unknown> = {}) {
   const view = mount(ChartWidget, {
     props: { datasourceId: 'ds', configv: markRaw(settings) } as any,
-    global: { provide },
+    global: { provide: { ...provide, ...more } },
     attachTo: document.body,
   })
   await flushPromises()
@@ -203,5 +206,46 @@ describe('a setting after the wrappers', () => {
 
   it('falls back to what the chart drew with where the page has no tokens', () => {
     expect(readThemeTokens(null).dim).toBe('#666666')
+  })
+})
+
+describe('a chart in the board\'s language', () => {
+  it('writes its numbers as that language does, and follows a switch', async () => {
+    const heard: (() => void)[] = []
+    const i18n = { t: (key: string) => key, language: 'de', on: (_: string, handler: () => void) => heard.push(handler) }
+    const { view, chart } = await chartOf(lineChart(), { i18n })
+    expect(chart.options.locale).toBe('de')
+    i18n.language = 'en'
+    heard.forEach((handler) => handler())
+    await flushPromises()
+    expect(Chart.getChart(view.find('canvas').element as HTMLCanvasElement)!.options.locale).toBe('en')
+    view.unmount()
+  })
+})
+
+describe('a radar', () => {
+  it('cuts the names around it on a small tile, which otherwise left no room for the radar', async () => {
+    const settings = new ChartSettingsImpl()
+    settings.chartType.value = 'radar'
+    const { view, chart } = await chartOf(settings)
+    const { callback } = (chart.config as any)._config.options.scales.r.pointLabels
+    const name = 'A long name of a category of goods'
+    expect(callback.call({ chart: { width: 300 } }, name).length).toBeLessThanOrEqual(14)
+    expect(callback.call({ chart: { width: 900 } }, name)).toHaveLength(24)
+    expect(callback.call({ chart: { width: 300 } }, 'Drink')).toBe('Drink')
+    view.unmount()
+  })
+})
+
+describe('an answer with more than two axes', () => {
+  it('is said to be one slice of it', async () => {
+    slice = ['Q1']
+    const { view } = await chartOf(lineChart())
+    expect(view.find('.chart-slice').exists()).toBe(true)
+    view.unmount()
+    slice = undefined
+    const plain = await chartOf(lineChart())
+    expect(plain.view.find('.chart-slice').exists()).toBe(false)
+    plain.view.unmount()
   })
 })

@@ -20,8 +20,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '../context'
-import { asTable } from '../table'
-import { LOOK } from './fixtures'
+import { asTable, columnsOf } from '../table'
+import { LOOK, option } from './fixtures'
 
 const member = (hierarchy: string, caption: string, path = caption) => ({ Caption: caption, UName: `[${hierarchy}].[${path}]` })
 const gender = (caption: string) => member('Gender', caption)
@@ -108,5 +108,39 @@ describe('levels from the members a caption stands for', () => {
     const at = context(data)
     expect(at.headerLevels(1)).toEqual(['F', '$30K - $50K'])
     expect(at.headerLevels(2)).toEqual(['1997', 'Q1'])
+  })
+})
+
+describe('the columns of a cube that are not all numbers', () => {
+  const cube = (rows: unknown[][]) => ({
+    headers: ['Caption', 'Sales', 'Growth'],
+    rows,
+    rowProperties: Object.fromEntries(rows.map(([caption]) => [caption, member('Date', String(caption))])),
+  })
+
+  it('stay numbers beside an INF, a failed cell or a text', () => {
+    expect(columnsOf(asTable(cube([['2010', 1, 'INF'], ['2011', '#Error', 1.6], ['2012', 3, 'n/a']]))!)).toMatchObject({ labels: [0], numbers: [1, 2] })
+  })
+
+  it('are left out where there is no number in them at all', () => {
+    expect(columnsOf(asTable(cube([['2010', 1, 'good'], ['2011', 2, 'bad']]))!)).toMatchObject({ labels: [0], numbers: [1] })
+  })
+
+  it('are told from labels by a server’s words for no number in any other table too', () => {
+    expect(columnsOf(asTable({ headers: ['a', 'b'], rows: [['x', '#DIV/0!'], ['y', 2]] })!)).toMatchObject({ labels: [0], numbers: [1] })
+  })
+})
+
+describe('a sankey of headers that hold the separator', () => {
+  it('flows into each header whole', () => {
+    const headers = ['$10K - $30K', '$30K - $50K']
+    const data = {
+      headers: ['Caption', ...headers],
+      rows: [['Drink', 5310, 7], ['Food', 1, 2]],
+      rowProperties: { Drink: member('Product', 'Drink'), Food: member('Product', 'Food') },
+      columnProperties: Object.fromEntries(headers.map((each) => [each, income(each)])),
+    }
+    const { data: nodes, label } = option('sankey', data).series[0]
+    expect(nodes.map((node: { name: string }) => label.formatter({ name: node.name })).sort()).toEqual([...headers, 'Drink', 'Food'].sort())
   })
 })

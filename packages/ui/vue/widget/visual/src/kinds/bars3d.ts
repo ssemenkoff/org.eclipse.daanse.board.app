@@ -11,7 +11,8 @@
  *   Smart City Jena
  **********************************************************************/
 
-import { type Context, escape, every, type Drawing } from '../context'
+import { type Context, escape, every, shorten, type Drawing, type Option } from '../context'
+import { bounds } from './plain'
 import { gridOf } from '../grid'
 import { isLight } from '../palettes'
 
@@ -38,19 +39,6 @@ const THINNEST = 1
 function barSize(across: number, along: number): number | [number, number] {
   const [width, depth] = [Math.min(16, across), Math.min(16, along)]
   return Math.min(width, depth) >= THINNEST ? Math.min(width, depth) : [width, depth]
-}
-
-/**
- * The longest name an axis writes out; the tooltip has the whole of it.
- * Cut in the middle, because the end of a crossjoined name is the level
- * that tells two neighbours apart: "Non-Consuma…e - WA - F", not "Non-Consumable - WA -…".
- */
-const LABEL_LENGTH = 22
-
-function shorten(name: string): string {
-  if (name.length <= LABEL_LENGTH) return name
-  const tail = Math.floor((LABEL_LENGTH - 1) / 2)
-  return `${name.slice(0, LABEL_LENGTH - 1 - tail).trimEnd()}…${name.slice(-tail).trimStart()}`
 }
 
 /*
@@ -85,6 +73,16 @@ function scaleBounds(context: Context, min: number, max: number): [number, numbe
   if (!diverging || min >= 0 || max <= 0) return [min, max]
   const reach = Math.max(-min, max)
   return [-reach, reach]
+}
+
+/** Bars or surfaces side by side, or one after the other, as high as each other for the same value. */
+export function steadyHeights(options: Option[]): void {
+  const values = options.flatMap((option) =>
+    (option.series?.[0]?.data ?? []).map((point: { value: number[] } | number[]) => Number((Array.isArray(point) ? point : point.value)[2])).filter(Number.isFinite),
+  )
+  if (!values.length) return
+  const { min, max } = bounds(Math.min(0, ...values), Math.max(0, ...values))
+  for (const option of options) Object.assign(option.zAxis3D, { min, max })
 }
 
 export function bars3d(context: Context): Drawing {

@@ -20,7 +20,7 @@ import { EVENT_ACTIONS_REGISTRY_ID, EVENT_REGISTRY_ID } from 'org.eclipse.daanse
 import type { EventActionsRegistry, EventRegistry } from 'org.eclipse.daanse.board.app.lib.api.events'
 import { component, inject, activate, deactivate } from '@eclipse-daanse/tsm'
 import { WIDGET_SERVICE_ID, type WidgetProvider } from 'org.eclipse.daanse.board.app.lib.api.widget'
-import { defineComponent, h, type Component } from 'vue'
+import { defineComponent, h, ref, type Component } from 'vue'
 import VisualWidget from './VisualWidget.vue'
 import Icon from './assets/visual.svg'
 import PartsIcon from './assets/parts.svg'
@@ -104,9 +104,16 @@ function componentOf(family: Family) {
   return defineComponent({
     name: family.type,
     inheritAttrs: false,
-    setup(_, { attrs }) {
+    setup(_, { attrs, expose }) {
+      // What the visual widget can do its family's widget can: a page saves a picture through it.
+      const inner = ref<VisualWidgetInterface>()
+      expose({
+        setKind: (kind: string) => inner.value?.setKind(kind),
+        refresh: () => inner.value?.refresh(),
+        exportAsImage: (format?: string) => inner.value?.exportAsImage(format),
+      })
       // The attributes the board hands a widget - its source, its id, its settings and their update - pass through as they are.
-      return () => h(VisualWidget as Component, { ...attrs, widgetType: family.type, startKind: family.kind, compare: !!family.compare })
+      return () => h(VisualWidget as Component, { ...attrs, ref: inner, widgetType: family.type, startKind: family.kind, compare: !!family.compare })
     },
   })
 }

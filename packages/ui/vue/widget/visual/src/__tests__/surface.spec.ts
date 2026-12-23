@@ -86,3 +86,12 @@ describe('the surface', () => {
     expect(option('surface', table, { small: true, showScale: false }).zAxis3D.axisLabel.show).toBe(true)
   })
 })
+
+describe('the names along a surface', () => {
+  it('are cut in the middle, full-width letters by the room of two', () => {
+    const drawn = option('surface', { headers: ['Caption', 'A', 'B'], rows: [['Non-Consumable - WA - Female', 1, 2], ['非常長的產品類別名稱用於測試圖表標籤', 3, 4]] })
+    const names = [drawn.xAxis3D, drawn.yAxis3D].flatMap((axis) => [0, 1].map((at) => axis.axisLabel.formatter(at)))
+    expect(names).toContain('Non-Consuma…A - Female')
+    expect(names.find((name) => name.startsWith('非'))!.length).toBeLessThanOrEqual(12)
+  })
+})

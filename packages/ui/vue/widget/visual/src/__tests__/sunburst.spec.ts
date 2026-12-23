@@ -13,7 +13,9 @@
 
 
 import { describe, expect, it } from 'vitest'
-import { SALES, option, problem } from './fixtures'
+import { draw, type Opened, type Option } from '../drawing'
+import { asTable } from '../table'
+import { LOOK, SALES, option, problem } from './fixtures'
 import { belowTheTitleAt, cut, SIZES } from '../kinds/sunburst'
 import { inkOn } from '../palettes'
 
@@ -63,21 +65,21 @@ describe('labels', () => {
 
   it('are cut to the thickness of their ring, so that a long name does not run into the next one', () => {
     // 600 pixels, three rings: each about 78 pixels thick, room for about 12 characters.
-    const label = cut(600, 3, 60)
+    const label = cut(600, { count: 3, total: 60 })
     expect(label(params('Snack Foods', 30))).toBe('Snack Foods')
     expect(label(params('Alcoholic Beverages', 5))).toMatch(/^Alcoholic B.*…$/)
     expect(label(params('Alcoholic Beverages', 5)).length).toBeLessThanOrEqual(13)
   })
 
   it('along the inner arc are cut to the chord their piece spans', () => {
-    const label = cut(600, 3, 100)
+    const label = cut(600, { count: 3, total: 100 })
     // A quarter of the circle has room for the name, an eighth not.
     expect(label(params('Non-Consumable', 25, 'tangential'))).toBe('Non-Consumable')
     expect(label(params('Non-Consumable', 12.5, 'tangential'))).toMatch(/…$/)
   })
 
   it('say nothing rather than a letter and an ellipsis, and never an empty text that ECharts would fill with the whole name', () => {
-    const label = cut(160, 4, 60)
+    const label = cut(160, { count: 4, total: 60 })
     expect(label(params('Health and Hygiene', 1))).toBe(' ')
     expect(label(params('CA', 1))).toBe('CA')
   })
@@ -167,7 +169,7 @@ describe('rings, drawn', () => {
     const piece = { name: 'Baked Goods', value: 3, data: { label: {} } }
     const plain = at(option('sunburst', table).media)(piece)
     const titled = at(option('sunburst', table, { title: 'Units' }).media)(piece)
-    expect(titled).toBe(cut(240, 3, 5, 0.78)(piece))
+    expect(titled).toBe(cut(240, { count: 3, total: 5 }, 0.78)(piece))
     expect(titled.length).toBeLessThan(plain.length)
   })
 })
@@ -192,5 +194,24 @@ describe('slivers', () => {
     expect(city('Oakland').itemStyle.borderWidth).toBe(0)
     expect(city('Los Angeles').itemStyle.borderWidth).toBeUndefined()
     expect(ca.itemStyle.borderWidth).toBeUndefined()
+  })
+})
+
+describe('a branch opened', () => {
+  it('has a ring more to go back by, and its labels are cut to the thinner rings', () => {
+    const table = { headers: ['Caption', 'Units'], rows: [['Food - Baked Goods', 3], ['Drink - Alcoholic', 2]] }
+    const drawn = draw(asTable(table), { ...LOOK, kind: 'sunburst' }) as { option: Option; opened: Opened }
+    const label = drawn.option.media.find((media: { query: { minWidth?: number } }) => media.query.minWidth === 280).option.series[0].label.formatter
+    const piece = { name: 'Baked Goods', value: 3, data: { label: {} } }
+    const before = label(piece)
+    drawn.opened(3, 3)
+    expect(label(piece).length).toBeLessThan(before.length)
+    drawn.opened(2, 5)
+    expect(label(piece)).toBe(before)
+  })
+
+  it('cuts a Chinese name by the room its letters take', () => {
+    const label = cut(600, { count: 3, total: 60 })
+    expect(label({ name: '非常長的產品類別名稱', value: 30, data: { label: {} } })).toMatch(/^.{3,7}…$/)
   })
 })

@@ -160,7 +160,8 @@ export function stream(context: Context): Drawing {
     bottom: 36,
     left: 24,
     right: 24,
-    axisLabel: { color: context.text, formatter: (index: number) => steps[index] ?? '' },
+    // The first and the last name stand inside the tile, not half over its edge.
+    axisLabel: { color: context.text, alignMinLabel: 'left', alignMaxLabel: 'right', formatter: (index: number) => steps[index] ?? '' },
     axisLine: { lineStyle: { color: withAlpha(context.text, 0.45) } },
     axisTick: { lineStyle: { color: withAlpha(context.text, 0.45) } },
     splitLine: { show: true, lineStyle: { color: context.faint } },
@@ -172,7 +173,16 @@ export function stream(context: Context): Drawing {
     {
       type: 'themeRiver',
       data: layers.flatMap((layer) => layer.values.map((value, step) => [step, value, layer.name])),
-      label: { show: context.look.showLabels, color: context.text },
+      // On its layer, whatever the layer's colour: with an edge of the board's own ground it is read on yellow too.
+      label: {
+        show: context.look.showLabels,
+        color: context.text,
+        textBorderColor: context.gap,
+        textBorderWidth: 2,
+        margin: -6,
+        width: context.look.small ? 110 : 200,
+        overflow: 'truncate',
+      },
       labelLayout: { hideOverlap: true },
       emphasis: { focus: 'self', itemStyle: { shadowBlur: 12, shadowColor: 'rgba(0, 0, 0, 0.25)' } },
       itemStyle: { borderColor: context.gap, borderWidth: layers.length > OUTLINED ? 0 : 0.5 },

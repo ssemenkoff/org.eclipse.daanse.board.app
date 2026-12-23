@@ -13,7 +13,7 @@
 
 
 import { describe, expect, it } from 'vitest'
-import { kindOf } from '../drawing'
+import { goingOn, kindOf } from '../drawing'
 import { asTable, columnsOf } from '../table'
 import { SALES, option } from './fixtures'
 
@@ -55,5 +55,25 @@ describe('every kind', () => {
     const table = { headers: ['Caption', 'v', 'w'], rows: [['<img src=x>', 1, 2], ['b', 3, 4]] }
     const tip = option('bars3d', table).tooltip.formatter({ value: [0, 0, 1] })
     expect(tip).toContain('&lt;img src=x&gt;')
+  })
+})
+
+describe('a drawing that goes on from the one on screen', () => {
+  const box = { grid3D: { boxWidth: 200, viewControl: { alpha: 25, beta: 40, distance: 260, damping: 0.85 } } }
+  const turned = { grid3D: [{ viewControl: { alpha: 5, beta: 120, distance: 300 } }] }
+
+  it('leaves the camera where it was turned to, and the drawing itself alone', () => {
+    expect(goingOn(box, turned, true).grid3D).toEqual({ boxWidth: 200, viewControl: { alpha: 5, beta: 120, distance: 300, damping: 0.85 } })
+    expect(box.grid3D.viewControl.alpha).toBe(25)
+  })
+
+  it('stands the camera anew where the tile calls for another distance', () => {
+    expect(goingOn(box, turned, false)).toBe(box)
+  })
+
+  it('goes on with a race from its step, unless there are fewer steps now', () => {
+    const race = { baseOption: { timeline: { data: ['1', '2', '3'] } }, options: [{}, {}, {}] }
+    expect(goingOn(race, { timeline: [{ currentIndex: 2 }] }, true).baseOption.timeline.currentIndex).toBe(2)
+    expect(goingOn(race, { timeline: [{ currentIndex: 3 }] }, true)).toBe(race)
   })
 })

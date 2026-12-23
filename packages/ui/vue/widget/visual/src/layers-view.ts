@@ -47,6 +47,8 @@ import type { Layers } from './kinds/sankey3d'
 type Handler = (params: { name?: string; value?: unknown }) => void
 
 export interface LayersView {
+  /** Draws at once, for a picture: a WebGL canvas is empty again after the frame it was drawn in. */
+  paint(): void
   show(layers: Layers): void
   resize(): void
   /** The camera back where it started. */
@@ -282,13 +284,20 @@ export function createLayersView(host: HTMLElement): LayersView {
   function placeLabels() {
     const width = host.clientWidth
     const height = host.clientHeight
+    // Names that would stand on one already written are left out; the tooltip has them.
+    const taken: { left: number; right: number; top: number; bottom: number }[] = []
     for (const { element, at, leftward } of labels) {
       screen.copy(at).project(camera)
       const behind = screen.z > 1
-      element.style.visibility = behind ? 'hidden' : ''
       const x = ((screen.x + 1) / 2) * width
       const y = ((1 - screen.y) / 2) * height
-      element.style.transform = `translate(${Math.round(leftward ? x - element.offsetWidth - 4 : x + 4)}px, ${Math.round(y - element.offsetHeight / 2)}px)`
+      const left = Math.round(leftward ? x - element.offsetWidth - 4 : x + 4)
+      const top = Math.round(y - element.offsetHeight / 2)
+      element.style.transform = `translate(${left}px, ${top}px)`
+      const box = { left, right: left + element.offsetWidth, top: top + 1, bottom: top + element.offsetHeight - 1 }
+      const covered = taken.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)
+      element.style.visibility = behind || covered ? 'hidden' : ''
+      if (!behind && !covered) taken.push(box)
     }
   }
 
@@ -370,6 +379,7 @@ export function createLayersView(host: HTMLElement): LayersView {
     },
     resize,
     home,
+    paint: () => renderer.render(scene, camera),
     on(event, handler) {
       handlers[event] = handler
     },

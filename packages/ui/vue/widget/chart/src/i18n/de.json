@@ -1,6 +1,8 @@
 {
   "Widget": {
-    "name": "Diagramm"
+    "slice": "Zeigt nur {{slice}}: Die Antwort hat mehr als zwei Achsen.",
+    "name": "Diagramm",
+    "failed": "Die Abfrage ist fehlgeschlagen: {{error}}"
   },
   "Reference": {
     "section": "Referenzlinien und -flächen",

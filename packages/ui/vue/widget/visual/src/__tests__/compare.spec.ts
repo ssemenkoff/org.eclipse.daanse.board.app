@@ -209,3 +209,63 @@ describe('the settings a comparison reads', () => {
     expect(of('VisualDisplay')).toEqual([...DISPLAYS])
   })
 })
+
+describe('parts taken by columns, one each', () => {
+  it('are compared, though each keeps its own name', () => {
+    const table = asTable({
+      headers: ['Caption', 'Q1', 'Q4'],
+      rows: [['Drink', 5976, 6661], ['Food', 100, 90]],
+      columnProperties: { Q1: [member('Q1', QUARTER)], Q4: [member('Q4', QUARTER)] },
+    })!
+    const { aligned } = compare(table, { by: 'columns', a: 'Q1', b: 'Q4', threshold: 0, hideUnchanged: false } as CompareSettings)!
+    expect(aligned.columns).toEqual(['Q1 / Q4'])
+    expect(aligned.rows.map((_, row) => change(aligned.a[row][0], aligned.b[row][0], 'absolute'))).toEqual([685, -10])
+  })
+})
+
+describe('two sides on one axis', () => {
+  const options = (kind: Look['kind']) => {
+    const drawings = drawingsOf(compare(quarters(), SETTINGS)!, look(kind), 'sideBySide', 'absolute')
+    return [drawings.a, drawings.b].map((drawing) => (drawing as { option: any }).option)
+  }
+
+  it('holds for a waterfall, whose totals would otherwise look alike', () => {
+    const [a, b] = options('waterfall')
+    // 300 in Q1, 390 in Q2.
+    expect(a.yAxis.max).toBeGreaterThanOrEqual(390)
+    expect([a.yAxis.min, a.yAxis.max]).toEqual([b.yAxis.min, b.yAxis.max])
+  })
+
+  it('holds for the heights of 3D bars and for boxes', () => {
+    const [a, b] = options('bars3d')
+    expect(a.zAxis3D.max).toBeGreaterThanOrEqual(260)
+    expect(a.zAxis3D.max).toBe(b.zAxis3D.max)
+    const [c, d] = options('boxplot')
+    expect(c.yAxis.max).toBeGreaterThanOrEqual(260)
+    expect([c.yAxis.min, c.yAxis.max]).toEqual([d.yAxis.min, d.yAxis.max])
+  })
+})
+
+describe('the difference of kinds that size by one value', () => {
+  const table = asTable({
+    headers: ['Caption', 'Unit Sales', 'Store Sales'],
+    rows: [['Q1 - Food', 1, 10], ['Q2 - Food', 2, 30]],
+    rowProperties: {
+      'Q1 - Food': [member('Q1', QUARTER), member('Food', FAMILY)],
+      'Q2 - Food': [member('Q2', QUARTER), member('Food', FAMILY)],
+    },
+    timeLevels: [QUARTER],
+  })!
+
+  it('is of the column the settings name', () => {
+    const { diff } = drawingsOf(compare(table, SETTINGS)!, { ...look('treemap'), valueColumn: 'Store Sales' }, 'diffOnly', 'absolute')
+    const { series } = (diff as { option: any }).option
+    expect(series).toHaveLength(1)
+    expect(series[0]).toMatchObject({ name: 'Store Sales', data: [20] })
+  })
+
+  it('stands as bars for a waterfall in percent: percentages have no total', () => {
+    const { diff } = drawingsOf(compare(quarters(), SETTINGS)!, look('waterfall'), 'diffOnly', 'percent')
+    expect((diff as { option: any }).option.series[0].type).toBe('bar')
+  })
+})

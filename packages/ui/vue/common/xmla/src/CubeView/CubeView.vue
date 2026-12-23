@@ -89,7 +89,11 @@ const hiddenMeasures = defineModel<string[]>('hiddenMeasures', { default: () => 
 
 const { t } = useTranslation('xmla')
 
-const shape = computed(() => (props.cellset ? cubeShape(props.cellset) : null))
+const shape = computed(() => {
+  // An axis without a position leaves nothing to stand a cube on: said, not drawn as an empty box.
+  if (!props.cellset || props.cellset.axes.some(axis => !axis.positions.length)) return null
+  return cubeShape(props.cellset)
+})
 const fitted = computed<CubeLayout | null>(() => (shape.value ? fitLayout(shape.value, layout.value ?? {}) : null))
 
 function setLayout(next: CubeLayout) {
@@ -175,7 +179,18 @@ const captionOf = (hierarchy: string | null) => shape.value?.dimensions.find(d =
 
 const PAD = 10
 const rowDepth = computed(() => Math.max(0, ...(faces.value?.rows ?? []).map(r => r.depth)))
-const g = computed(() => geometryFor(shownMeasures.value.length, rowDepth.value))
+/* Of every layer, so that the cube keeps its shape as they are leafed through. */
+const longest = computed(() => {
+  const f = faces.value
+  if (!f) return 0
+  let most = 0
+  for (const layer of f.layers)
+    for (const [r] of f.rows.entries())
+      for (const [c] of f.columns.entries())
+        for (const measure of shownMeasures.value) most = Math.max(most, text(c, r, layer.index, measure.uniqueName).length)
+  return most
+})
+const g = computed(() => geometryFor(shownMeasures.value.length, rowDepth.value, longest.value, props.fontSize))
 
 const box = computed(() => {
   const f = faces.value
@@ -239,7 +254,7 @@ const clippedNote = computed(() => {
           <DSelect
             size="sm"
             :options="edgeOptions"
-            :model-value="fitted[edge]"
+            :model-value="fitted[edge] ?? undefined"
             :placeholder="t('Cube.none')"
             :disabled="!edgeOptions.length"
             @update:model-value="(value: unknown) => placeEdge(edge, value)"
@@ -423,12 +438,12 @@ const clippedNote = computed(() => {
                     v-if="k > 0"
                     :x1="4"
                     :x2="g.cellWidth - 4"
-                    :y1="7 + k * 16"
-                    :y2="7 + k * 16"
+                    :y1="7 + k * g.lineHeight"
+                    :y2="7 + k * g.lineHeight"
                     :stroke="palette.line"
                     stroke-dasharray="3 2"
                   />
-                  <text :x="g.cellWidth / 2" :y="20 + k * 16" text-anchor="middle">
+                  <text :x="g.cellWidth / 2" :y="4 + g.lineHeight + k * g.lineHeight" text-anchor="middle">
                     {{ fit(text(c, r, front, measure.uniqueName), g.cellWidth - 8, fontSize) }}
                   </text>
                 </template>

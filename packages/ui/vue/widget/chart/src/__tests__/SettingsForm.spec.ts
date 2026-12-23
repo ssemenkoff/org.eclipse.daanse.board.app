@@ -118,6 +118,22 @@ describe('the chart settings form', () => {
     view.unmount()
   })
 
+  it('ticks the points of a series as the chart draws them, until the series says otherwise', async () => {
+    const settings = new ChartSettingsImpl() as any
+    const view = await settingsForm(settings)
+    await addButton(view).trigger('click')
+    await flushPromises()
+    const points = () => {
+      const row = view.findAll('.list .entry .check').find((each) => each.text().includes(en.FormSeries.showPoints))!
+      return row.find('input[type="checkbox"]').element as HTMLInputElement
+    }
+    expect(points().checked).toBe(true)
+    settings.showPoints.value = false
+    await flushPromises()
+    expect(points().checked).toBe(false)
+    view.unmount()
+  })
+
   it('shows a series that arrives in the model from elsewhere', async () => {
     const settings = new ChartSettingsImpl()
     const view = await settingsForm(settings)

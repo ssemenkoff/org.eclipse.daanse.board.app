@@ -157,3 +157,10 @@ describe('the race', () => {
     expect(step.series[0].data.map((bar: { value: number }) => bar.value)).toEqual([40, -19])
   })
 })
+
+describe('the name of the period', () => {
+  it('stands above the numbers of the axis', () => {
+    const drawn = option('race', { headers: ['Caption', 'Q1', 'Q2'], rows: [['Drink', 1, 2], ['Food', 3, 4]] })
+    expect(drawn.options[0].graphic.elements[0].bottom - drawn.baseOption.grid.bottom).toBeGreaterThanOrEqual(20)
+  })
+})

@@ -35,7 +35,7 @@ describe('bars in 3D', () => {
 
   it('say there is nothing to draw where the table has no numbers', () => {
     expect(problem('bars3d', { headers: ['Name'], rows: [['a'], ['b']] })).toBe('needsNumbers')
-    expect(problem('bars3d', { headers: ['Name', 'Sales'], rows: [] })).toBe('noData')
+    expect(problem('bars3d', { headers: ['Name', 'Sales'], rows: [] })).toBe('noRows')
   })
 
   it('say a query found nothing where every cell came back empty, not that numbers are missing', () => {

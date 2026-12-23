@@ -29,7 +29,8 @@
  */
 
 import { toNumber } from '../table'
-import { type Context, escape, type Drawing, type Option } from '../context'
+import { SMALL, type Context, escape, lengthOf, shorten, type Drawing, type Option } from '../context'
+import { bounds } from './plain'
 
 const ROLES = ['open', 'close', 'low', 'high'] as const
 type Role = (typeof ROLES)[number]
@@ -147,6 +148,17 @@ function candleOf(row: unknown[] | undefined, roles: Roles): [number, number, nu
 const RISING = '#26a269'
 const FALLING = '#e01b24'
 
+/** Candles side by side, or one after the other, on one axis: a body as long is a change as large in each. */
+export function steadyCandles(options: Option[]): void {
+  const values = options
+    .flatMap((option) => (option.series ?? []) as { type: string; data: (number[] | { value: unknown[] } | string)[] }[])
+    .flatMap((series) => series.data.flatMap((each): unknown[] => (Array.isArray(each) ? each : typeof each === 'object' ? each.value.slice(1) : [])))
+    .filter((value): value is number => typeof value === 'number')
+  if (!values.length) return
+  const { min, max } = bounds(values.reduce((a, b) => Math.min(a, b)), values.reduce((a, b) => Math.max(a, b)))
+  for (const option of options) if (option.yAxis) Object.assign(option.yAxis, { min, max })
+}
+
 export function candlestick(context: Context): Drawing {
   const { columns, look } = context
   if (columns.numbers.length < 2) return { problem: 'needsCandles' }
@@ -171,11 +183,20 @@ export function candlestick(context: Context): Drawing {
   option.tooltip.trigger = 'item'
   // A long run of periods gets a zoom by the wheel and by dragging; a short one is shown whole.
   const zoom = periods.length > 40
-  option.grid = { left: 8, right: 16, top: (look.title ? 40 : 16) + (many ? 24 : 0), bottom: zoom ? 32 : 8, containLabel: true }
+  const longest = Math.max(...periods.map(lengthOf))
+  const turned = periods.length > 1 && longest > 12 && longest * periods.length * 7 > (look.small ? SMALL.width : 420)
+  option.grid = { left: 8, right: 16, top: (look.title ? 40 : 16) + (many ? 24 : 0), bottom: zoom ? 42 : 8, containLabel: true }
   option.xAxis = {
     type: 'category',
     data: periods,
-    axisLabel: { color: context.text, hideOverlap: true },
+    // Quarters and days stand level, as many as fit; longer names are turned and cut, or the first ran off the tile.
+    axisLabel: {
+      color: context.text,
+      hideOverlap: true,
+      rotate: turned ? 40 : 0,
+      width: turned ? (look.small ? 70 : 140) : 120,
+      overflow: 'truncate',
+    },
     axisLine: { lineStyle: { color: context.faint } },
     axisTick: { show: false },
   }
@@ -185,7 +206,7 @@ export function candlestick(context: Context): Drawing {
     axisLabel: { color: context.text, formatter: (value: number) => context.format(value) },
     splitLine: { lineStyle: { color: context.faint } },
   }
-  if (zoom) option.dataZoom = [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 6, textStyle: { color: context.text } }]
+  if (zoom) option.dataZoom = [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 14, textStyle: { color: context.text }, labelFormatter: (_: number, name: string) => shorten(name) }]
   option.legend = many
     ? { show: true, top: look.title ? 30 : 4, type: 'scroll', textStyle: { color: context.text }, pageTextStyle: { color: context.text } }
     : { show: false }

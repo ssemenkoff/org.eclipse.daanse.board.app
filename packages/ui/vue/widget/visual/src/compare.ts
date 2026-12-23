@@ -26,7 +26,7 @@
  * Nothing here touches a canvas.
  */
 
-import { columnsOf, rowLabel, toNumber, type Table } from './table'
+import { columnNamed, columnsOf, rowLabel, toNumber, type Table } from './table'
 import { cellsOf, framesOf, type Part } from './parts'
 import { draw, type Kind } from './drawing'
 import { Context, type Drawing, type Look, type Option } from './context'
@@ -105,6 +105,19 @@ export function align(a: Table, b: Table): Aligned {
   }
   const left = read(a)
   const right = read(b)
+  /*
+   * Two parts of one column each are compared by that column, whatever it is
+   * called: taken apart by columns, a part keeps the member's own name - Q1
+   * and Q4 - and under two names no cell had one to stand against.
+   */
+  const [one, other] = [left.columns[0], right.columns[0]]
+  const renamed = left.columns.length === 1 && right.columns.length === 1 && one !== other ? `${one} / ${other}` : undefined
+  if (renamed !== undefined) {
+    for (const side of [left, right]) {
+      for (const cells of side.values.values()) cells.set(renamed, cells.get(side.columns[0]) ?? null)
+      side.columns = [renamed]
+    }
+  }
   const rows = [...new Set([...left.values.keys(), ...right.values.keys()])]
   const columns = [...new Set([...left.columns, ...right.columns])]
   const valuesOf = (side: typeof left) => rows.map((row) => columns.map((column) => side.values.get(row)?.get(column) ?? null))
@@ -116,7 +129,7 @@ export function align(a: Table, b: Table): Aligned {
     a: valuesOf(left),
     b: valuesOf(right),
     rowLevels: merged(a.rowLevels, b.rowLevels),
-    columnLevels: merged(a.columnLevels, b.columnLevels),
+    columnLevels: renamed === undefined ? merged(a.columnLevels, b.columnLevels) : undefined,
   }
 }
 
@@ -220,7 +233,9 @@ export function drawingsOf(comparison: Comparison, look: Look, layout: CompareLa
   if (layout !== 'sideBySide') {
     const type = diffType === 'percent' ? 'percent' : 'absolute'
     const table = tableOf(aligned, type, shown)
-    drawings.diff = SIGNED.has(look.kind) ? draw(table, { ...look, title: '' }) : divergingBars(table, look, type)
+    // Changes in percent do not add up to a total, which is what a waterfall says of them.
+    const signed = SIGNED.has(look.kind) && !(look.kind === 'waterfall' && type === 'percent')
+    drawings.diff = signed ? draw(table, { ...look, title: '' }) : divergingBars(table, look, type)
   }
   return drawings
 }
@@ -237,8 +252,11 @@ export const FALL = '#d9534f'
 export function divergingBars(table: Table, look: Look, type: 'absolute' | 'percent'): Drawing {
   if (!table.rows.length || table.headers.length < 2) return { problem: 'noValues' }
   const context = new Context(table, { ...look, title: '' })
-  const values = table.headers.slice(1)
-  if (table.rows.every((row) => row.slice(1).every((cell) => cell === null))) return { problem: 'noValues' }
+  // The column the settings name is the one the sides are drawn from, so it is the one whose change is shown.
+  const named = columnNamed(table, look.valueColumn)
+  const drawn = named ? [named] : table.headers.slice(1).map((_, index) => index + 1)
+  const values = drawn.map((column) => table.headers[column])
+  if (table.rows.every((row) => drawn.every((column) => row[column] === null))) return { problem: 'noValues' }
   const signed = (value: number) => {
     const text = context.format(Math.abs(value))
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${text}${type === 'percent' ? ' %' : ''}`
@@ -265,13 +283,14 @@ export function divergingBars(table: Table, look: Look, type: 'absolute' | 'perc
   }
   option.xAxis = {
     type: 'value',
-    axisLabel: { color: context.text, formatter: (value: number) => signed(value) },
+    splitNumber: look.small ? 2 : 4,
+    axisLabel: { color: context.text, hideOverlap: true, formatter: (value: number) => signed(value) },
     splitLine: { lineStyle: { color: context.faint } },
   }
   option.series = values.map((name, index) => ({
     type: 'bar',
     name,
-    data: table.rows.map((row) => row[index + 1]).reverse(),
+    data: table.rows.map((row) => row[drawn[index]]).reverse(),
     barMaxWidth: 28,
     itemStyle: one
       ? { color: (params: { value: number | null }) => ((params.value ?? 0) < 0 ? FALL : RISE), borderRadius: 2 }

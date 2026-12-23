@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseCellset, type Cellset } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 import { AFRICA, AIR, ASIA, LAST, PACKAGES, Q1, Q2, RAIL, cellsetOf, member, textbook } from './testing'
-import { cubeFaces, cubeShape, fitLayout, hierarchyCaption, placeOn, rotate, toggle, NOTHING } from './cube'
+import { cubeFaces, cubeShape, fitLayout, geometryFor, hierarchyCaption, placeOn, rotate, toggle, NOTHING } from './cube'
 import sales from '../../../../../../lib/xmla/answer/src/__fixtures__/sales-4-axes.json'
 
 describe('cubeShape', () => {
@@ -37,6 +37,12 @@ describe('cubeShape', () => {
 
   it('steps a member in by how far below the top of its edge it sits', () => {
     expect(shape.dimensions[1].members.map(m => m.depth)).toEqual([0, 1, 1])
+  })
+
+  it('tells two members of one caption apart by where they stand', () => {
+    const dairy = [member('[Product].[Drink].[Dairy]', 2), member('[Product].[Food].[Dairy]', 2), member('[Product].[Food].[Deli]', 2)]
+    const [product] = cubeShape(cellsetOf([dairy.map(each => [each])], () => 1)).dimensions
+    expect(product!.members.map(each => each.caption)).toEqual(['Drink › Dairy', 'Food › Dairy', 'Deli'])
   })
 
   it('counts the cells it holds', () => {
@@ -147,5 +153,14 @@ describe('toggle', () => {
     const once = toggle(NOTHING, 'row', 2)
     expect(once.row).toBe(2)
     expect(toggle(once, 'row', 2).row).toBeNull()
+  })
+})
+
+describe('geometryFor', () => {
+  it('makes a cell as wide as its longest number, and its lines as high as the font', () => {
+    expect(geometryFor(1, 0, 5, 12)).toMatchObject({ cellWidth: 84, cellHeight: 30, lineHeight: 16 })
+    // $5,842,485.20
+    expect(geometryFor(1, 0, 13, 12).cellWidth).toBeGreaterThan(13 * 12 * 0.58 + 8)
+    expect(geometryFor(2, 0, 13, 20).lineHeight).toBeGreaterThanOrEqual(20)
   })
 })

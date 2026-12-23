@@ -82,8 +82,10 @@ export function scatter3d(context: Context): Drawing {
     The axes span the points rather than reach down to zero: twelve months of
     sales lie between 16.000 and 26.000, and from zero they would sit huddled
     in one far corner of the box. */
-  const axis = (dimension: number) =>
-    context.axis3d({
+  const axis = (dimension: number) => {
+    const values = points.map((point) => point.value[dimension])
+    const written = context.ticks(Math.min(...values), Math.max(...values))
+    return context.axis3d({
       type: 'value',
       name: names[dimension],
       scale: true,
@@ -94,11 +96,12 @@ export function scatter3d(context: Context): Drawing {
       splitNumber: look.small ? 3 : 5,
       axisLabel: {
         textStyle: { color: context.text, fontSize: look.small ? 9 : 12 },
-        formatter: (value: number) => context.format(value),
+        formatter: (value: number) => written(value),
       },
       // The value a hovered point stands at on each axis, which unformatted reads 21464.
-      axisPointer: { label: { formatter: (_: string, value: number[]) => context.format(value[dimension]) } },
+      axisPointer: { label: { formatter: (_: string, value: number[]) => written(value[dimension]) } },
     })
+  }
   option.xAxis3D = axis(0)
   option.yAxis3D = axis(1)
   option.zAxis3D = axis(2)

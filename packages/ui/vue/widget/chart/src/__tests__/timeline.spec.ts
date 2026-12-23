@@ -29,15 +29,20 @@ import { identifiers } from 'org.eclipse.daanse.board.app.lib.core'
 import { VariableWrapper } from 'org.eclipse.daanse.board.app.lib.variables'
 import ChartWidget from '../ChartWidget.vue'
 import { ChartSettingsImpl } from '../gen/ChartSettingsImpl'
+import { ChartsettingsFactory } from '../gen/ChartsettingsFactory'
 import { ChartsettingsPackage } from '../gen/ChartsettingsPackage'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { pageid: 'page' } }) }))
+
+/* What the source failed with, where a test wants it to. */
+let failure: string | null = null
 
 vi.mock('org.eclipse.daanse.board.app.ui.vue.composables', async (importOriginal) => {
   const actual = (await importOriginal()) as any
   return {
     ...actual,
     useDatasourceRepository: (_id: unknown, _type: string, data: any) => {
+      if (failure) return { data, update: vi.fn(), error: { __v_isRef: true, value: failure } }
       data.value = {
         labels: ['Drink - Q1', 'Food - Q1', 'Drink - Q2', 'Food - Q2'],
         datasets: [{ label: 'Unit Sales', data: [1, 2, 3, 40] }],
@@ -93,6 +98,17 @@ async function chartOf(settings: ChartSettingsImpl) {
 }
 
 
+describe('a chart whose query failed', () => {
+  it('says why, where it was blank', () => {
+    failure = 'No such cube'
+    const view = mount(ChartWidget, { props: { datasourceId: 'ds', configv: markRaw(new ChartSettingsImpl()) } as any, global: { provide } })
+    failure = null
+    expect(view.find('[role="alert"]').exists()).toBe(true)
+    expect(view.find('canvas').exists()).toBe(false)
+    view.unmount()
+  })
+})
+
 describe('a chart with time in its rows', () => {
   it('shows one period at a time, with a timeline below, on one axis for all of them', async () => {
     const { view, chart } = await chartOf(new ChartSettingsImpl())
@@ -110,6 +126,25 @@ describe('a chart with time in its rows', () => {
     expect(now.data.datasets[0].data).toEqual([3, 40])
     expect(view.find('.timeline__label').text()).toBe('Q2')
     view.unmount()
+  })
+
+  it('keeps the value axis of lying bars and of a second axis the same too', async () => {
+    const lying = new ChartSettingsImpl() as any
+    lying.barOrientation.value = 'horizontal'
+    const first = await chartOf(lying)
+    const scales = first.chart.options.scales as any
+    expect(scales.x.suggestedMax).toBe(40)
+    expect(scales.y.suggestedMax).toBeUndefined()
+    first.view.unmount()
+
+    const right = new ChartSettingsImpl() as any
+    const series = ChartsettingsFactory.eINSTANCE.createSeriesSettings() as any
+    series.seriesIndex.value = 0
+    series.yAxisId.value = 'y1'
+    right.seriesSettings.add(series)
+    const second = await chartOf(right)
+    expect((second.chart.options.scales as any).y1.suggestedMax).toBe(40)
+    second.view.unmount()
   })
 
   it('follows the timeline turned off while it is on the board', async () => {

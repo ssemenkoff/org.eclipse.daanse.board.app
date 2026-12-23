@@ -27,6 +27,8 @@ import {
   ChordChart,
   CustomChart,
   HeatmapChart,
+  LineChart,
+  PieChart,
   SankeyChart,
   ScatterChart,
   SunburstChart,
@@ -50,6 +52,8 @@ import { Bar3DChart, SurfaceChart, Scatter3DChart } from 'echarts-gl/charts'
 import { Grid3DComponent } from 'echarts-gl/components'
 
 echarts.use([
+  LineChart,
+  PieChart,
   SunburstChart,
   TreemapChart,
   SankeyChart,
@@ -80,7 +84,11 @@ echarts.use([
 
 export interface Chart {
   setOption(option: object, settings?: { notMerge?: boolean; lazyUpdate?: boolean }): void
-  resize(): void
+  resize(options?: { animation?: { duration: number } }): void
+  /** What the chart holds now, as it has been turned and played since it was set. */
+  getOption(): object
+  /** What is on screen, as one canvas - the 3D layers with it. */
+  renderToCanvas(options?: { pixelRatio?: number }): HTMLCanvasElement
   dispatchAction(action: { type: string }): void
   on(event: string, handler: (params: { name?: string; value?: unknown; seriesType?: string; dataType?: string }) => void): void
   dispose(): void

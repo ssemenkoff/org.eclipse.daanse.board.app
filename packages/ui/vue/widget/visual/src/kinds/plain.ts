@@ -24,7 +24,7 @@
 
 import { toNumber } from '../table'
 import { withAlpha } from '../palettes'
-import { type Context, escape, type Drawing, type Option } from '../context'
+import { SMALL, type Context, escape, type Drawing, type Option } from '../context'
 
 type Shape = 'bar' | 'line' | 'area'
 
@@ -34,7 +34,9 @@ function axes(context: Context, shape: Shape): Drawing {
   if (table.rows.every((row) => columns.numbers.every((column) => toNumber(row[column]) === null))) return { problem: 'noValues' }
   const several = columns.numbers.length > 1
   const labels = table.rows.map((row) => context.label(row))
-  const rotated = labels.length > (look.small ? 4 : 10)
+  // Side by side the names need the width of all of them: ten states fit no tile that ten years do.
+  const wide = labels.reduce((sum, each) => sum + Math.min(each.length, 18) * 7 + 10, 0)
+  const rotated = labels.length > (look.small ? 4 : 10) || (labels.length > 1 && wide > (look.small ? SMALL.width : 420))
   const option: Option = context.base()
   option.tooltip.trigger = 'axis'
   option.tooltip.axisPointer = { type: shape === 'bar' ? 'shadow' : 'line' }
@@ -42,14 +44,16 @@ function axes(context: Context, shape: Shape): Drawing {
   const top = (look.title ? 36 : 12) + (several ? 24 : 0)
   option.grid = { left: 8, right: 16, top, bottom: 8, containLabel: true }
   if (several) option.legend = { top: look.title ? 30 : 4, type: 'scroll', textStyle: { color: context.text }, data: columns.numbers.map((column) => table.headers[column]) }
+  const labelled = look.showLabels && labels.length <= (look.small ? 6 : 16)
   option.xAxis = {
     type: 'category',
     data: labels,
-    boundaryGap: shape === 'bar',
+    // A value written over the first point of a line would lie on the axis' own numbers.
+    boundaryGap: shape === 'bar' || labelled,
     axisTick: { show: false },
     axisLine: { onZero: true, lineStyle: { color: withAlpha(context.text, 0.45) } },
     // Every name where there are few - ECharts would drop one between two longer ones; turned, every n-th.
-    axisLabel: { color: context.text, interval: rotated ? 'auto' : 0, rotate: rotated ? 40 : 0, width: rotated ? (look.small ? 70 : 140) : 120, overflow: 'truncate', hideOverlap: rotated },
+    axisLabel: { color: context.text, interval: rotated ? 'auto' : 0, rotate: rotated ? 40 : 0, width: rotated ? (look.small ? 70 : 140) : 120, overflow: 'truncate', hideOverlap: true },
   }
   option.yAxis = {
     type: 'value',
@@ -57,7 +61,7 @@ function axes(context: Context, shape: Shape): Drawing {
     axisLabel: { color: context.text, formatter: (value: number) => format(value) },
     splitLine: { lineStyle: { color: context.faint } },
   }
-  const label = { show: look.showLabels && labels.length <= (look.small ? 6 : 16), position: 'top', color: context.text, fontSize: 11, formatter: (p: { value: number | null }) => (p.value === null ? '' : format(p.value)) }
+  const label = { show: labelled, position: 'top', color: context.text, fontSize: 11, formatter: (p: { value: number | null }) => (p.value === null ? '' : format(p.value)) }
   option.series = columns.numbers.map((column) => ({
     type: shape === 'bar' ? 'bar' : 'line',
     name: table.headers[column],
@@ -66,6 +70,8 @@ function axes(context: Context, shape: Shape): Drawing {
       ? { barMaxWidth: 36, itemStyle: { borderRadius: 2 } }
       : { smooth: 0.25, symbolSize: 5, connectNulls: false, ...(shape === 'area' ? { areaStyle: { opacity: several ? 0.25 : 0.4 } } : {}) }),
     label,
+    // In a cell of a repeated chart the bars stand closer than their values are wide.
+    labelLayout: { hideOverlap: true },
   }))
   return { option }
 }
@@ -88,16 +94,24 @@ export function pie(context: Context): Drawing {
   option.tooltip.trigger = 'item'
   option.tooltip.formatter = (p: { name: string; value: number }) =>
     `${escape(p.name)}<br/><b>${format(p.value)}</b> (${format((p.value / total) * 100)} %)`
+  const labelled = look.showLabels && !look.small
+  /*
+   * The names stand beside the ring, which is sized by the tile's shorter
+   * side: on a tile about as wide as it is tall ECharts found no room for
+   * one there and wrote nothing at the end of its line.
+   */
+  const outer = look.small ? 72 : labelled && look.aspect > 0 ? Math.min(68, Math.round(53 * Math.max(1, look.aspect))) : 68
+  const inner = look.small ? 38 : Math.round((outer * 38) / 68)
   option.series = [
     {
       type: 'pie',
       name: table.headers[value],
-      radius: ['38%', look.small ? '72%' : '68%'],
+      radius: [`${inner}%`, `${outer}%`],
       center: ['50%', look.title ? '55%' : '50%'],
       // The slices stay in the order of the rows: two pies compared side by side keep each member at its place.
       startAngle: 90,
       itemStyle: { borderColor: context.gap, borderWidth: 1, borderRadius: 3 },
-      label: { show: look.showLabels && !look.small, color: context.text, formatter: '{b}' },
+      label: { show: labelled, color: context.text, formatter: '{b}' },
       labelLine: { lineStyle: { color: withAlpha(context.text, 0.45) } },
       data: slices,
     },
@@ -133,6 +147,17 @@ export function nice(value: number): number {
   const unit = 10 ** Math.floor(Math.log10(value))
   const step = [1, 2, 2.5, 5, 10].find((times) => times * unit >= value)!
   return Number((step * unit).toPrecision(12))
+}
+
+/** The bounds of an axis from its lowest value to its highest, rounded outwards to a fraction of what lies between. */
+export function bounds(low: number, high: number): { min: number; max: number } {
+  const span = high - low
+  if (!(span > 0)) return { min: low - (Math.abs(low) || 1) / 2, max: high + (Math.abs(high) || 1) / 2 }
+  const step = nice(span / 10)
+  const min = Number((Math.floor(low / step) * step).toPrecision(12))
+  const max = Number((Math.ceil(high / step) * step).toPrecision(12))
+  // An axis of nothing but gains does not reach below zero for the sake of a round number.
+  return { min: low >= 0 ? Math.max(0, min) : min, max }
 }
 
 /** Pies side by side: each member in the same colour in each, whichever rows a pie has. */

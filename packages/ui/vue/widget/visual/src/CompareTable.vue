@@ -23,6 +23,7 @@ Contributors:
  */
 import { computed, ref, watch } from 'vue'
 import { change, changed, type Aligned, type DiffType } from './compare'
+import { numbersIn } from './context'
 
 const props = defineProps<{
   aligned: Aligned
@@ -35,16 +36,11 @@ const props = defineProps<{
 }>()
 const scroll = defineModel<{ top: number; left: number }>('scroll', { default: () => ({ top: 0, left: 0 }) })
 
-const formatter = computed(() => {
-  try {
-    return new Intl.NumberFormat(props.locale || undefined, { maximumFractionDigits: 2 })
-  } catch {
-    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
-  }
-})
-const plain = (value: number | null) => (value === null ? '' : formatter.value.format(value))
+/* As the charts write them, so a table beside one says the same. */
+const formatter = computed(() => numbersIn(props.locale))
+const plain = (value: number | null) => (value === null ? '' : formatter.value(value))
 const signed = (value: number | null, unit = '') =>
-  value === null ? '–' : `${value > 0 ? '+' : value < 0 ? '−' : '±'}${formatter.value.format(Math.abs(value))}${unit}`
+  value === null ? '–' : `${value > 0 ? '+' : value < 0 ? '−' : '±'}${formatter.value(Math.abs(value))}${unit}`
 
 /* The largest change shown, which the strongest colour stands for. */
 const largest = computed(() => {

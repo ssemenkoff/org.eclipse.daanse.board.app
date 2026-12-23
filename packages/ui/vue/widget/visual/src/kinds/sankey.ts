@@ -17,11 +17,6 @@ import { columnNamed, toNumber } from '../table'
 
 const stageOf = (id: string) => Number(id.slice(0, id.indexOf(STAGE)))
 
-/** A caption cut into its levels, the way a row's labels are. */
-function levelsOf(text: string, separator: string): string[] {
-  return (separator ? text.split(separator) : [text]).map((part) => part.trim()).filter(Boolean)
-}
-
 /**
  * Flows read from the headers, when the levels are there and not in the rows.
  *
@@ -33,9 +28,9 @@ function levelsOf(text: string, separator: string): string[] {
  * first level, so that nothing is summed away.
  */
 function headerFlows(context: Context): Flow[] {
-  const { table, columns, look } = context
+  const { table, columns } = context
   if (table.rows.some((row) => context.path(row).length > 1)) return []
-  const headers = new Map(columns.numbers.map((column) => [column, levelsOf(table.headers[column] ?? '', look.separator)]))
+  const headers = new Map(columns.numbers.map((column) => [column, context.headerLevels(column)]))
   if (![...headers.values()].some((levels) => levels.length > 1)) return []
   const totals = new Map<string, Flow>()
   table.rows.forEach((row) => {
@@ -120,7 +115,8 @@ export function sankey(whole: Context): Drawing {
       emphasis: { focus: 'adjacency' },
       lineStyle: { color: 'gradient', curveness: 0.5, opacity: 0.35 },
       itemStyle: { borderWidth: 0, borderRadius: 3 },
-      label: { show: context.look.showLabels, color: context.text, formatter: (p: { name: string }) => shownName(p.name) },
+      // A long name is cut rather than run out of the tile; the tooltip has the whole of it.
+      label: { show: context.look.showLabels, color: context.text, width: context.look.small ? 80 : 160, overflow: 'truncate', formatter: (p: { name: string }) => shownName(p.name) },
       levels: last > 0 ? [{ depth: last, label: { position: 'left' } }] : [],
       // Where the nodes are too close for every name, the tooltip still has them.
       labelLayout: { hideOverlap: true },

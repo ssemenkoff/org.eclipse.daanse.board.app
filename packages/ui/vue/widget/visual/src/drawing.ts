@@ -40,7 +40,7 @@ import { candlestick } from './kinds/candlestick'
 import { sankey3d } from './kinds/sankey3d'
 import { area, bar, line, pie } from './kinds/plain'
 
-export { HOME_VIEW, homeOf, SMALL, WORDS, type Drawing, type Look, type Option, type Problem, type Word } from './context'
+export { HOME_VIEW, homeOf, SMALL, WORDS, type Drawing, type Look, type Opened, type Option, type Problem, type Word } from './context'
 export { dayOf } from './kinds/calendar'
 export { summaryOf } from './kinds/boxplot'
 
@@ -103,20 +103,51 @@ export function kindOf(stored: unknown): Kind {
 }
 
 export function draw(table: Table | null, look: Look): Drawing {
-  if (!table || !table.rows.length) return { problem: 'noData' }
+  if (!table) return { problem: 'noData' }
+  if (!table.rows.length) return { problem: table.headers.length ? 'noRows' : 'noData' }
   return DRAWERS[look.kind](new Context(table, look))
 }
 
+/** What a chart shows rather than how it is made: other values of the same shape. */
+const CONTENT = new Set(['data', 'links', 'nodes', 'categories'])
+
 /**
- * The shape of a drawing: which parts it has and how many of each. A new
- * drawing of the same shape is merged into the chart, so its marks move to
- * their new places; one of another shape - fewer series, a calendar less, a
- * part gone - is drawn afresh, since a merge keeps whatever the new drawing
- * does not mention.
+ * The shape of a drawing: which parts it has, how many of each, and what
+ * each part says. A new drawing of the same shape is merged into the chart,
+ * so its marks move to their new places; one of another shape - fewer
+ * series, a calendar less, an axis whose bounds a film had fixed - is drawn
+ * afresh, since a merge keeps whatever the new drawing does not mention.
  */
 export function shapeOf(option: Option): string {
   return Object.keys(option)
+    .filter((key) => option[key] !== undefined)
     .sort()
-    .map((key) => (Array.isArray(option[key]) ? `${key}:${option[key].length}` : key))
+    .map((key) => {
+      const value: unknown = option[key]
+      if (CONTENT.has(key) || value === null || typeof value !== 'object') return key
+      if (!Array.isArray(value)) return `${key}{${shapeOf(value as Option)}}`
+      return `${key}:${value.length}[${value.map((each) => (each && typeof each === 'object' && !Array.isArray(each) ? shapeOf(each) : '')).join(';')}]`
+    })
     .join(',')
+}
+
+/**
+ * A drawing that goes on from what is on screen: a race from the step it is
+ * at, a 3D box from where it was turned to. The new drawing says where both
+ * start, and would send them back there with every answer of a polled source.
+ * The camera is left alone only while its start is the same: a tile that
+ * changed its size stands the box off by another distance.
+ */
+export function goingOn(option: Option, shown: Option | undefined, sameHome: boolean): Option {
+  const first = (part: unknown): Option | undefined => (Array.isArray(part) ? part[0] : part) as Option | undefined
+  const step = first(shown?.timeline)?.currentIndex
+  if (option.baseOption?.timeline && typeof step === 'number' && step < (option.options?.length ?? 0)) {
+    return { ...option, baseOption: { ...option.baseOption, timeline: { ...option.baseOption.timeline, currentIndex: step } } }
+  }
+  const camera = first(shown?.grid3D)?.viewControl
+  if (sameHome && option.grid3D?.viewControl && camera) {
+    const { alpha, beta, distance } = camera
+    return { ...option, grid3D: { ...option.grid3D, viewControl: { ...option.grid3D.viewControl, alpha, beta, distance } } }
+  }
+  return option
 }

@@ -11,7 +11,7 @@
  *   Smart City Jena
  **********************************************************************/
 
-import { type Context, escape, every, type Drawing } from '../context'
+import { type Context, escape, every, shorten, type Drawing } from '../context'
 import { gridOf } from '../grid'
 
 export function surface(context: Context): Drawing {
@@ -59,7 +59,7 @@ export function surface(context: Context): Drawing {
       max: last,
       interval,
       name: '',
-      axisLabel: { formatter: (v: number) => (named(v) ? (names[v] ?? '') : ''), textStyle: { color: context.text } },
+      axisLabel: { formatter: (v: number) => (named(v) ? shorten(names[v] ?? '') : ''), textStyle: { color: context.text } },
       axisPointer: pointer((point) => names[Math.round(point[dimension])] ?? ''),
     }
   }

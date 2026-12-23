@@ -12,7 +12,10 @@
  * ********************************************************************/
 
 import { describe, expect, it } from 'vitest'
-import { option, problem } from './fixtures'
+import { draw, type Option } from '../drawing'
+import { steady } from '../film'
+import { asTable } from '../table'
+import { LOOK, option, problem } from './fixtures'
 
 const member = (caption: string, level: string) => ({ Caption: caption, UName: `[${caption}]`, LName: level })
 
@@ -116,5 +119,32 @@ describe('candlestick', () => {
 
   it('says so when every cell is empty', () => {
     expect(problem('candlestick', { headers: ['Caption', 'Open', 'Close'], rows: [['Q1', null, null]] })).toBe('noValues')
+  })
+})
+
+describe('candles, their axes', () => {
+  const PRICES = (names: string[], from = 10) => ({ headers: ['Caption', 'Open', 'Close'], rows: names.map((name, at) => [name, from + at, from + at + 3]) })
+
+  it('are one for all of a chart repeated: a body as long is a change as large in each', () => {
+    const drawings = [draw(asTable(PRICES(['Q1', 'Q2'], 10)), { ...LOOK, kind: 'candlestick' }), draw(asTable(PRICES(['Q1', 'Q2'], 500)), { ...LOOK, kind: 'candlestick' })]
+    steady('candlestick', drawings)
+    const [first, second] = drawings.map((drawing) => (drawing as { option: Option }).option.yAxis)
+    expect([first.min, first.max]).toEqual([second.min, second.max])
+    expect(first.min).toBeLessThanOrEqual(10)
+    expect(first.max).toBeGreaterThanOrEqual(504)
+  })
+
+  it('turn and cut names too long to stand side by side, and leave quarters level', () => {
+    const long = option('candlestick', PRICES(['A very long name of a category of goods', 'Another name that fits no tile', 'A third one of the kind']))
+    expect(long.xAxis.axisLabel).toMatchObject({ rotate: 40, overflow: 'truncate' })
+    expect(option('candlestick', PRICES(['Q1', 'Q2', 'Q3'])).xAxis.axisLabel.rotate).toBe(0)
+  })
+
+  it('leave the slider the room of its handle', () => {
+    const drawn = option('candlestick', PRICES(Array.from({ length: 60 }, (_, day) => `Day ${day}`)))
+    const slider = drawn.dataZoom.find((zoom: { type: string }) => zoom.type === 'slider')
+    // ECharts draws the handle, 7 pixels, below the slider's own height.
+    expect(slider.bottom).toBeGreaterThan(7)
+    expect(drawn.grid.bottom).toBeGreaterThanOrEqual(slider.bottom + slider.height)
   })
 })

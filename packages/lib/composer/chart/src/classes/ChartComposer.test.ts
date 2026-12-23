@@ -43,6 +43,13 @@ describe('ChartComposer', () => {
     expect(table.items[0]['Unit Sales']).toBe('24597')
   })
 
+  it('says which slice of an answer with more than two axes it charts', async () => {
+    const table = { headers: ['Caption', 'Units'], items: [{ Caption: 'Drink', Units: '1' }], rows: [], slice: ['Q1'] }
+    const composer = new ChartComposer({ getDatasource: () => ({ getData: async () => table, subscribe() {} }) } as any)
+    composer.init({ uid: 'c', name: 'c', type: 'chart', connectedDatasources: ['s'], composeBy: 'Caption', labelColumn: 'Caption', usedSets: ['Units'] } as any)
+    expect((await composer.getData('ChartData')).slice).toEqual(['Q1'])
+  })
+
   it('gives every series a colour of its own', async () => {
     const table = {
       headers: ['Caption', 'Unit Sales', 'Store Sales', 'Store Cost'],
@@ -197,5 +204,25 @@ describe('ChartComposer query details', () => {
     stop()
     source.ran('SELECT 3')
     expect(listener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a composer whose source polls', () => {
+  it('passes the change on without asking first, so that a failing source is heard of', () => {
+    let polled = () => {}
+    const source = {
+      getData: async () => {
+        throw new Error('503')
+      },
+      subscribe: (listener: () => void) => {
+        polled = listener
+      },
+    }
+    const composer = new ChartComposer({ getDatasource: () => source } as any)
+    composer.init({ uid: 'c', name: 'c', type: 'chart', connectedDatasources: ['a'], composeBy: 'Caption', labelColumn: 'Caption', usedSets: [] } as any)
+    let heard = 0
+    composer.subscribe(() => heard++)
+    polled()
+    expect(heard).toBe(1)
   })
 })

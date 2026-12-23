@@ -25,7 +25,7 @@
  * every cell, one under the other, wherever they sit in the query.
  */
 
-import { combinationsOf, getCell, type Cellset, type CellValue, type CellsetMember } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
+import { combinationsOf, getCell, memberName, type Cellset, type CellValue, type CellsetMember } from 'org.eclipse.daanse.board.app.lib.datasource.xmla'
 
 export const MEASURES = '[Measures]'
 
@@ -86,14 +86,22 @@ export function cubeShape(cellset: Cellset): CubeShape {
     }
   }
 
+  /* Dairy is both Drink's and Food's: a caption two members share is written as the member's path. */
+  const captions = (members: CellsetMember[]) => {
+    const times = new Map<string, number>()
+    for (const member of members) times.set(member.caption, (times.get(member.caption) ?? 0) + 1)
+    return (member: CellsetMember) => (times.get(member.caption)! > 1 ? memberName(member.uniqueName, member.caption) : member.caption)
+  }
+
   const dimensions: CubeDimension[] = [...found].map(([hierarchy, { axis, members }]) => {
     const all = [...members.values()]
+    const captionOf = captions(all)
     const top = Math.min(...all.map(m => m.levelNumber ?? 0))
     return {
       hierarchy,
       caption: hierarchyCaption(hierarchy),
       axis,
-      members: all.map(m => ({ uniqueName: m.uniqueName, caption: m.caption, depth: (m.levelNumber ?? 0) - top })),
+      members: all.map(m => ({ uniqueName: m.uniqueName, caption: captionOf(m), depth: (m.levelNumber ?? 0) - top })),
     }
   })
   const order = dimensions.map(d => d.hierarchy)
@@ -278,6 +286,8 @@ export interface CubeGeometry {
   /** Width and height of a cell on the front face. */
   cellWidth: number
   cellHeight: number
+  /** From one measure of a cell to the next. */
+  lineHeight: number
   /** How far back one layer reaches, before it is projected. */
   layerDepth: number
   /** The projection of one unit of depth: right, and up. */
@@ -288,11 +298,20 @@ export interface CubeGeometry {
   columnHeader: number
 }
 
-export function geometryFor(measures: number, rowDepth: number): CubeGeometry {
+/** How wide a text is, by an estimate of the font's width. */
+export const textWidth = (length: number, fontSize: number) => length * fontSize * 0.58
+
+/** The widest a cell grows for its numbers; past that they are cut. */
+const WIDEST = 220
+
+/** The longest is the number of characters of the longest value on show: a number cut short is not a number. */
+export function geometryFor(measures: number, rowDepth: number, longest = 0, fontSize = 12): CubeGeometry {
   const lines = Math.max(1, measures)
+  const lineHeight = Math.max(16, Math.ceil((fontSize * 4) / 3))
   return {
-    cellWidth: 84,
-    cellHeight: 14 + 16 * lines,
+    cellWidth: Math.min(WIDEST, Math.max(84, Math.ceil(textWidth(longest, fontSize)) + 12)),
+    lineHeight,
+    cellHeight: 14 + lineHeight * lines,
     layerDepth: 44,
     slantX: Math.cos(Math.PI / 6),
     slantY: Math.sin(Math.PI / 6),

@@ -11,7 +11,7 @@
  *   Smart City Jena
  **********************************************************************/
 
-import { type Context, type Drawing, type Option, type Problem } from '../context'
+import { lengthOf, startOf, type Context, type Drawing, type Option, type Problem } from '../context'
 import { colourAt, inkOn } from '../palettes'
 import { toNumber } from '../table'
 import { acrossOneRow, treeOf, depthOf, pathTooltip, type Node } from '../tree'
@@ -36,6 +36,8 @@ export function sunburst(context: Context): Drawing {
   const depth = depthOf(tree)
   const total = tree.reduce((sum, node) => sum + (node.value ?? 0), 0)
   const data = coloured(context, tree, depth, total)
+  const whole: Rings = { count: depth, total }
+  const rings = { ...whole }
   const option = context.base()
   /*
    * Below a title the rings are smaller than at the same size without one,
@@ -55,7 +57,7 @@ export function sunburst(context: Context): Drawing {
       nodeClick: 'rootToNode',
       emphasis: { focus: 'ancestor' },
       itemStyle: { borderRadius: 6, borderWidth: 2, borderColor: context.gap },
-      label: { show: context.look.showLabels, rotate: 'radial', minAngle: 8, fontSize: FONT_SIZE, formatter: cut(SIZES[0], depth, total, outer(SIZES[0])) },
+      label: { show: context.look.showLabels, rotate: 'radial', minAngle: 8, fontSize: FONT_SIZE, formatter: cut(SIZES[0], rings, outer(SIZES[0])) },
       levels: levels(data, depth),
       animationDurationUpdate: 750,
     },
@@ -68,10 +70,16 @@ export function sunburst(context: Context): Drawing {
    */
   option.media = SIZES.slice(1).map((size) => ({
     query: { minWidth: size, minHeight: size },
-    option: { series: [{ label: { formatter: cut(size, depth, total, outer(size)) } }] },
+    option: { series: [{ label: { formatter: cut(size, rings, outer(size)) } }] },
   }))
   if (context.look.title) option.media.push(...belowTheTitle())
-  return { option }
+  return {
+    option,
+    opened: (count, sum) => {
+      rings.count = count > 0 ? count : whole.count
+      rings.total = sum > 0 ? sum : whole.total
+    },
+  }
 }
 
 /**
@@ -166,6 +174,12 @@ function levels(tree: Piece[], depth: number): Option[] {
   ]
 }
 
+/** How many rings are drawn, and what all pieces of one add up to. */
+export interface Rings {
+  count: number
+  total: number
+}
+
 interface LabelParams {
   name: string
   value: number
@@ -176,25 +190,25 @@ interface LabelParams {
  * Labels cut to the room their pieces have in a chart whose smaller side
  * is `size` pixels: along a ring's radius its thickness, along the inner
  * arc the chord the piece spans. `outer` is where the rings end, as a share
- * of half that side. Measured for the whole tree: a click that goes in only
- * gives every piece more room, never less.
+ * of half that side. The rings are looked up as a label is written: a click
+ * that goes into a branch adds one to go back by, and may leave fewer.
  */
-export function cut(size: number, depth: number, total: number, outer = OUTER) {
+export function cut(size: number, rings: Rings, outer = OUTER) {
   const half = size / 2
-  const thickness = ((outer - INNER) * half) / depth
   return (p: LabelParams) => {
+    const thickness = ((outer - INNER) * half) / rings.count
     let room = thickness
     if (p.data?.label?.rotate === 'tangential') {
       const middle = INNER * half + thickness / 2
-      const angle = Math.min(Math.PI, ((Number(p.value) || 0) / (total || 1)) * 2 * Math.PI)
+      const angle = Math.min(Math.PI, ((Number(p.value) || 0) / (rings.total || 1)) * 2 * Math.PI)
       // Along the arc the ring has to be as thick as a line of text.
       room = thickness < FONT_SIZE + 4 ? 0 : 2 * middle * Math.sin(angle / 2)
     }
     const characters = Math.floor((room - 4) / (FONT_SIZE * CHARACTER))
     const name = String(p.name ?? '')
-    if (name.length <= characters) return name
+    if (lengthOf(name) <= characters) return name
     // A letter and an ellipsis say nothing; the tooltip names the piece instead.
     // A space, not an empty text, which ECharts would replace by the whole name.
-    return characters < 4 ? ' ' : `${name.slice(0, characters - 1).trimEnd()}…`
+    return characters < 4 ? ' ' : `${startOf(name, characters - 1).trimEnd()}…`
   }
 }

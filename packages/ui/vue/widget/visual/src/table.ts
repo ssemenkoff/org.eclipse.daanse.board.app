@@ -41,6 +41,8 @@ export interface Table {
   rowTime?: number
   /** The same for the columns: a header of Unit Sales - Q1, or of Q1 alone. */
   columnTime?: number
+  /** Which slice of an answer with more than two axes this is; the rest of it is not here. */
+  slice?: string[]
 }
 
 export function asTable(data: unknown): Table | null {
@@ -52,6 +54,7 @@ export function asTable(data: unknown): Table | null {
     rowProperties?: unknown
     columnProperties?: unknown
     timeLevels?: unknown
+    slice?: unknown
   }
   const headers = Array.isArray(held.headers) ? held.headers.map((each) => String(each ?? '')) : []
   if (!headers.length) return null
@@ -64,6 +67,7 @@ export function asTable(data: unknown): Table | null {
     return null
   }
   const table: Table = { headers, rows }
+  if (Array.isArray(held.slice) && held.slice.length) table.slice = held.slice.map(String)
   const rowLevels = levelsOf(held.rowProperties)
   const columnLevels = levelsOf(held.columnProperties)
   if (rowLevels) table.rowLevels = rowLevels
@@ -112,6 +116,18 @@ function memberPath(uniqueName: string): string {
 }
 
 /**
+ * What a member is called beside others of its caption: its place in the
+ * hierarchy where that is told by names, and its caption with the key where
+ * the server names it by one - [Product].[Product].&[232] alone says nothing
+ * to whoever reads it.
+ */
+function memberName(uniqueName: string, caption: string): string {
+  const keys = /(?:&\[(?:[^\]]|\]\])*\])+$/.exec(uniqueName)?.[0].match(/\[(?:[^\]]|\]\])*\]/g)
+  if (!keys || !caption.trim()) return memberPath(uniqueName)
+  return `${caption.trim()} (${keys.map((key) => key.slice(1, -1).replace(/\]\]/g, ']')).join(', ')})`
+}
+
+/**
  * The levels of each caption, from the members of its tuple: one level per
  * member. A caption that stands for two members at the same place in the
  * tuple - Drink's Dairy and Food's - is spelt out as its path, as the XMLA
@@ -138,7 +154,7 @@ function levelsOf(properties: unknown): Map<string, string[]> | undefined {
     levels.set(
       caption,
       members.map((member, at) =>
-        (meanings.get(`${at}\u0000${member.Caption}`)?.size ?? 0) > 1 && member.UName ? memberPath(member.UName) : member.Caption.trim(),
+        (meanings.get(`${at}\u0000${member.Caption}`)?.size ?? 0) > 1 && member.UName ? memberName(member.UName, member.Caption) : member.Caption.trim(),
       ),
     )
   }
@@ -162,6 +178,10 @@ export function toNumber(value: unknown): number | null {
 
 const isEmpty = (value: unknown) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
 
+/** What a server writes where a calculation gave no number: a growth from nothing, a cell that failed. */
+const NO_NUMBER = /^(?:#\S.*|[-+]?(?:INF|Infinity)|NaN|[-+]?1\.#(?:INF|QNAN|IND)\S*)$/i
+const isNoNumber = (value: unknown) => typeof value === 'string' ? NO_NUMBER.test(value.trim()) : typeof value === 'number' && !Number.isFinite(value)
+
 export interface Columns {
   /** The columns a row is named by, from the left. */
   labels: number[]
@@ -175,22 +195,30 @@ export interface Columns {
  * Which columns name a row and which hold its numbers.
  *
  * A column is one of numbers when every cell in it that holds anything
- * holds a number. The first column names the rows even when it is all
- * numbers - years, house numbers - as long as there is a column of numbers
- * after it; only a table of numbers and nothing else, which is what points
+ * holds a number, or what a server writes in place of one. In the answer of
+ * a cube every column but the first is one of values, and one text measure
+ * among them leaves the numbers beside it to be drawn. The first column names
+ * the rows even when it is all numbers - years, house numbers - as long as
+ * there is a column of numbers after it; only a table of numbers and nothing else, which is what points
  * in space are read from, has no labels.
  */
 export function columnsOf(table: Table): Columns {
   // A column with nothing in it counts as numbers: an empty cell of a
   // cube is a value nobody has, not a name.
-  const numeric = table.headers.map((_, column) =>
-    table.rows.every((row) => isEmpty(row[column]) || toNumber(row[column]) !== null),
-  )
+  const numeric = table.headers.map((_, column) => {
+    if (table.rowLevels && column > 0 && table.rows.some((row) => toNumber(row[column]) !== null)) return true
+    return table.rows.every((row) => isEmpty(row[column]) || isNoNumber(row[column]) || toNumber(row[column]) !== null)
+  })
   const labels: number[] = []
   const numbers: number[] = []
-  numeric.forEach((isNumber, column) => (isNumber ? numbers : labels).push(column))
+  numeric.forEach((isNumber, column) => {
+    if (isNumber) numbers.push(column)
+    // A text measure of a cube is a value that cannot be drawn, no name of its row.
+    else if (!table.rowLevels || column === 0) labels.push(column)
+  })
   const all = [...numbers]
-  if (!labels.length && numbers.length > 1) labels.push(numbers.shift()!)
+  // The members of a cube's rows are its names, years among them, also where another column is text.
+  if (numbers[0] === 0 && (table.rowLevels || !labels.length) && numbers.length > 1) labels.unshift(numbers.shift()!)
   return { labels, numbers, numeric: all }
 }
 

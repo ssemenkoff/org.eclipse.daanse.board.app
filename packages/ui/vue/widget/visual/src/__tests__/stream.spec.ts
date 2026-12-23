@@ -112,3 +112,11 @@ describe('the stream', () => {
     expect(option('stream').singleAxis.axisPointer.triggerEmphasis).toBe(false)
   })
 })
+
+describe('the names of a stream', () => {
+  it('have an edge of the ground, to be read on yellow, and are cut to the tile', () => {
+    const { label } = option('stream', { headers: ['Caption', 'Q1', 'Q2'], rows: [['Drink', 1, 2], ['Food', 3, 4]] }).series[0]
+    expect(label).toMatchObject({ overflow: 'truncate', textBorderWidth: 2 })
+    expect(label.textBorderColor).toBeTruthy()
+  })
+})

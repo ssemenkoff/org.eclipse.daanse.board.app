@@ -142,3 +142,8 @@ describe('the chord', () => {
   })
 })
 
+describe('a chord of nothing', () => {
+  it('says that the cells are empty, not that the query is of the wrong kind', () => {
+    expect(problem('chord', { headers: ['Caption', 'A', 'B'], rows: [['Drink', null, null], ['Food', '', null]] })).toBe('noValues')
+  })
+})

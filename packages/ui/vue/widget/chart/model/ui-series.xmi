@@ -54,8 +54,6 @@ that does not state its own.
         <values>doughnut</values>
         <values>radar</values>
         <values>polarArea</values>
-        <values>scatter</values>
-        <values>bubble</values>
       </fields>
     </fields>
 
@@ -118,15 +116,15 @@ that does not state its own.
           name="pointColor"
           feature="http://org.eclipse.daanse.board.app.ui.vue.widget.chart#//SeriesSettings/pointColor"
           label="chart:FormSeries.pointColor">
-        <visibilityCondition language="JS" body="self.showPoints?.value === true || self.showPoints?.value === 'true'"/>
+        <visibilityCondition language="JS" body="self.showPoints?.value !== false &amp;&amp; self.showPoints?.value !== 'false'"/>
       </fields>
       <fields xsi:type="uimodel:NumberWidget"
           name="pointSize"
           feature="http://org.eclipse.daanse.board.app.ui.vue.widget.chart#//SeriesSettings/pointSize"
           label="chart:FormSeries.pointSize" min="0" max="20" step="1">
-        <visibilityCondition language="JS" body="self.showPoints?.value === true || self.showPoints?.value === 'true'"/>
+        <visibilityCondition language="JS" body="self.showPoints?.value !== false &amp;&amp; self.showPoints?.value !== 'false'"/>
       </fields>
-      <fields xsi:type="uimodel:TextWidget"
+      <fields xsi:type="uimodel:InputWidget"
           name="valueFormula"
           feature="http://org.eclipse.daanse.board.app.ui.vue.widget.chart#//SeriesSettings/valueFormula"
           label="chart:FormSeries.valueFormula"

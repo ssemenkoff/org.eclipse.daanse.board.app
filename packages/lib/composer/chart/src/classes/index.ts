@@ -12,9 +12,9 @@
  **********************************************************************/
 
 import { forwardedQueries, type QueryDescribing, type QueryDetails } from 'org.eclipse.daanse.board.app.lib.core'
-import { BaseDatasource, IBaseConnectionConfiguration, type ConfigurationOf } from 'org.eclipse.daanse.board.app.lib.datasource.base'
+import { BaseDatasource, IBaseConnectionConfiguration, type ConfigurationOf, type NotifyReason } from 'org.eclipse.daanse.board.app.lib.datasource.base'
 import { identifier, DatasourceRepository } from 'org.eclipse.daanse.board.app.lib.api.datasource';
-import { chartDataOf, chartDatasets, seriesColor } from 'org.eclipse.daanse.board.app.lib.xmla.answer';
+import { chartDataOf, chartDatasets, composeTables, memberName, seriesColor } from 'org.eclipse.daanse.board.app.lib.xmla.answer';
 
 export interface IChartComposerConfiguration extends ConfigurationOf<IBaseConnectionConfiguration> {
   connectedDatasources: string[];
@@ -86,7 +86,7 @@ export function chartFrames(table: any, labelColumn: string): ChartFrame[] | nul
   }
   const named = (member: Member, place: number) => {
     const caption = String(member?.Caption ?? '').trim()
-    return (meanings.get(`${place}\u0000${caption}`)?.size ?? 0) > 1 && member?.UName ? memberPath(String(member.UName)) : caption
+    return (meanings.get(`${place}\u0000${caption}`)?.size ?? 0) > 1 && member?.UName ? memberName(String(member.UName), caption) : caption
   }
   const labels: string[] = []
   const periods = new Map<string, { label: string; rows: Map<string, Record<string, unknown>> }>()
@@ -105,12 +105,6 @@ export function chartFrames(table: any, labelColumn: string): ChartFrame[] | nul
   return [...periods.values()].map(({ label, rows }) => ({ label, labels, items: labels.map((each) => rows.get(each)) }))
 }
 
-/** A member's place in its hierarchy, from its unique name: [Time].[1997].[Q1] is 1997 › Q1. */
-function memberPath(uniqueName: string): string {
-  const parts = (uniqueName.match(/\[(?:[^\]]|\]\])*\]/g) ?? [uniqueName]).map((part) => part.replace(/^\[|\]$/g, '').replace(/\]\]/g, ']'))
-  return parts.length > 1 ? parts.slice(1).join(' › ') : parts[0]
-}
-
 export class ChartComposer extends BaseDatasource implements QueryDescribing {
   /**
    * Dependencies arrive through the constructor - the factory in this
@@ -127,6 +121,7 @@ export class ChartComposer extends BaseDatasource implements QueryDescribing {
   }
 
   private connectedDatasources: string[] = [];
+  private listening: Array<void | (() => void)> = [];
 
   /* The statements behind the data: those of the sources this composes. */
   private readonly forwarded = forwardedQueries(() =>
@@ -153,18 +148,22 @@ export class ChartComposer extends BaseDatasource implements QueryDescribing {
 
       this.connectedDatasources = configuration.connectedDatasources;
 
-      const updateFn = async () => {
-        await this.getData('DataTable');
-        this.notify();
-      };
+      /*
+       * Only passed on: whoever shows this asks for the data then, and is
+       * told if a source fails. Asked here first, a failing source threw
+       * and nobody heard of it - the old numbers stayed.
+       */
+      const updateFn = (reason?: NotifyReason) => this.notify(reason);
+      // Configured again, it listens once - and no longer to a source it was taken off.
+      this.listening.forEach(stop => stop?.());
 
       const datasourceRepository = this.datasourceRepository
 
-      this.connectedDatasources
+      this.listening = this.connectedDatasources
         .filter((datasourceId) => datasourceId)
-        .forEach(function (ds) {
+        .map(function (ds) {
           const datasource = datasourceRepository.getDatasource(ds);
-          datasource.subscribe(updateFn)
+          return datasource.subscribe(updateFn)
         });
 
       this.composeBy = configuration.composeBy;
@@ -191,9 +190,9 @@ export class ChartComposer extends BaseDatasource implements QueryDescribing {
     );
 
     if (type === "DataTable") {
-      return this.composeArrays(data);
+      return composeTables(data, this.composeBy);
     } else if (type === "ChartData") {
-      const composedData = this.composeArrays(data);
+      const composedData = composeTables(data, this.composeBy);
       return this.parseToChartData(composedData);
     } else {
       console.warn("Invalid data type");
@@ -209,7 +208,7 @@ export class ChartComposer extends BaseDatasource implements QueryDescribing {
     console.warn(`Event "${event}" is not available for this type of store`, params)
   };
 
-  static async getHeaders(connectedDatasources: string[], datasourceRepository: DatasourceRepository): Promise<string[]> {
+  static async getHeaders(connectedDatasources: string[], datasourceRepository: DatasourceRepository, composeBy?: string): Promise<string[]> {
     const data = await Promise.all(
       connectedDatasources
         .filter((datasourceId) => datasourceId)
@@ -223,79 +222,9 @@ export class ChartComposer extends BaseDatasource implements QueryDescribing {
       })
     );
 
-    return data.reduce((acc, table: any) => {
-      table.headers.forEach((header: string) => {
-        if (!acc.includes(header)) {
-          acc.push(header);
-        }
-      });
-      return acc;
-    }, [] as string[]);
-  }
-
-  private composeArrays(data: any): any {
-    const resultingDataTable: any = {
-      headers: [],
-      rows: [],
-      items: [],
-    };
-
-    const rowMap = new Map<string, any>();
-
-    data.forEach((table: any) => {
-      table.items.forEach((row: any) => {
-        const key = row[this.composeBy];
-
-        if (!rowMap.has(key)) {
-          rowMap.set(key, {});
-        }
-
-        rowMap.set(key, {
-          ...rowMap.get(key),
-          ...row,
-        });
-      });
-    });
-
-    resultingDataTable.items = Array.from(rowMap.values());
-
-    resultingDataTable.headers = data.reduce((acc: any, table: any) => {
-      table.headers.forEach((header: any) => {
-        if (!acc.includes(header)) {
-          acc.push(header);
-        }
-      });
-      return acc;
-    }, [] as string[]);
-
-    const rows = [] as any[];
-
-    resultingDataTable.items.forEach((row: any) => {
-      const newRow = resultingDataTable.headers.map((header: any) => {
-        return row[header];
-      });
-
-      rows.push(newRow);
-    });
-
-    resultingDataTable.rows = rows;
-
-    /*
-     * What the sources say about the members behind a row and which of them
-     * are time, so that a chart can be played through its periods. Kept as
-     * they come; the first source to name a caption names it.
-     */
-    const rowProperties: Record<string, unknown> = {};
-    const timeLevels = new Set<string>();
-    data.forEach((table: any) => {
-      for (const [caption, members] of Object.entries(table?.rowProperties ?? {})) {
-        if (!(caption in rowProperties)) rowProperties[caption] = members;
-      }
-      for (const level of table?.timeLevels ?? []) timeLevels.add(String(level));
-    });
-    if (Object.keys(rowProperties).length) resultingDataTable.rowProperties = rowProperties;
-    if (timeLevels.size) resultingDataTable.timeLevels = [...timeLevels];
-    return resultingDataTable
+    // Composed as the data will be, so that a column that stands twice can be picked under either name.
+    if (composeBy) return composeTables(data, composeBy).headers;
+    return [...new Set(data.flatMap((table: any) => (table?.headers ?? []) as string[]))];
   }
 
   private parseToChartData(data: any): any {
@@ -305,6 +234,7 @@ export class ChartComposer extends BaseDatasource implements QueryDescribing {
       // A period nobody has a value in - 1998 asked beside 1997 - is one the cube does not hold, not one where everything fell to zero.
       .filter((frame) => frame.datasets.some((dataset) => dataset.data.some((value) => value !== null && Number.isFinite(value))));
     if (frames && frames.length > 1) chartData.frames = frames;
+    if (data.slice) chartData.slice = data.slice;
 
     return chartData;
   }

@@ -100,3 +100,13 @@ describe('the boxplot', () => {
     expect(option('boxplot', SALES).series[1].symbolSize).toBe(7)
   })
 })
+
+describe('a whisker', () => {
+  it('starts at its box, where every value beyond a quartile is an outlier', () => {
+    // The upper quartile lies between 50 and 192, beyond the last value that is no outlier.
+    const { box, beyond } = summaryOf([24, 24, 50, 192])
+    expect(beyond).toEqual([192])
+    expect(box[4]).toBeGreaterThanOrEqual(box[3])
+    expect(box[0]).toBeLessThanOrEqual(box[1])
+  })
+})

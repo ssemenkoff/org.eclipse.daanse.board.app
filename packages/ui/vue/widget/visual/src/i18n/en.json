@@ -26,7 +26,7 @@
     "frameDuration": "Time per period (ms)",
     "displayGroup": "Display",
     "showScale": "Show the scale of values",
-    "showLabels": "Show names",
+    "showLabels": "Show names and values",
     "timeline": "Play time as a timeline",
     "autoplay": "Start playing by itself",
     "repeatBy": "Repeat the chart for each",
@@ -103,8 +103,14 @@
     "sideA": "the first",
     "sideB": "the last"
   },
+  "Action": {
+    "format": "Image format, e.g. image/png"
+  },
   "Problem": {
+    "unchanged": "Nothing changed by more than the threshold.",
+    "failed": "The query failed: {{error}}",
     "noData": "No data yet. Give this widget a source that answers a table.",
+    "noRows": "The query answered without a single row.",
     "noValues": "The query answered, but every cell in it is empty.",
     "needsNumbers": "The table has no column of numbers to draw.",
     "needsGrid": "A surface needs at least two rows and two columns of numbers.",
@@ -119,6 +125,7 @@
     "needsSides": "Nothing to compare: the table needs two periods, or two members of the rows or the columns."
   },
   "Hint": {
+    "slice": "Shows only {{slice}}: the answer has more than two axes.",
     "turn": "Drag to turn, scroll to zoom, double-click to go back"
   },
   "Words": {

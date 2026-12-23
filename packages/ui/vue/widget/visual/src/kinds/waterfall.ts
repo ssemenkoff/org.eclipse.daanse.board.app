@@ -13,7 +13,8 @@
 
 import { columnNamed, toNumber } from '../table'
 import { brightness, type Palette, withAlpha } from '../palettes'
-import { type Context, escape, type Option, type Drawing } from '../context'
+import { bounds } from './plain'
+import { SMALL, type Context, escape, type Option, type Drawing } from '../context'
 
 /** One bar of a waterfall: from where it starts to where it ends. */
 export interface Step {
@@ -108,6 +109,17 @@ export function floorOf(steps: Step[], small = false): number {
   return Number(floor.toPrecision(12))
 }
 
+/** Waterfalls side by side, or one after the other, on one axis: a total as high is as much in each. */
+export function steadyWaterfall(options: Option[]): void {
+  const axes = options.map((option) => option.yAxis).filter(Boolean)
+  const levels = options.flatMap((option) => (option.series?.[0]?.data ?? []).flatMap((bar: number[]) => [bar[1], bar[2]]))
+  if (!axes.length || !levels.length) return
+  // Where every one of them starts above zero, the lowest of those starts; else down to the lowest level.
+  const raised = axes.every((axis) => axis.min > 0)
+  const { min, max } = bounds(raised ? Math.min(...axes.map((axis) => axis.min)) : Math.min(0, ...levels), Math.max(0, ...levels))
+  for (const axis of axes) Object.assign(axis, { min, max })
+}
+
 export function waterfall(context: Context): Drawing {
   const steps = stepsOf(context)
   if (!steps) return { problem: 'needsNumbers' }
@@ -129,9 +141,11 @@ export function waterfall(context: Context): Drawing {
   // Names along the axis: every one where they fit, else every n-th, but
   // always the totals at either end, and never one crowding the last.
   const last = steps.length - 1
-  const nth = Math.max(1, Math.ceil(steps.length / (look.small ? 8 : 30)))
+  const nth = Math.max(1, Math.ceil(steps.length / (look.small ? 8 : 20)))
   const named = (index: number) => index === 0 || index === last || (index % nth === 0 && last - index >= nth)
-  const rotated = steps.length > (look.small ? 3 : 8)
+  // Few names may still be too long to stand side by side.
+  const wide = steps.reduce((sum, step) => sum + Math.min(step.name.length, 18) * 7 + 10, 0)
+  const rotated = steps.length > (look.small ? 3 : 8) || wide > (look.small ? SMALL.width : 420)
 
   const option = context.base()
   option.tooltip.trigger = 'item'
@@ -179,6 +193,8 @@ export function waterfall(context: Context): Drawing {
       ) => {
         const index = api.value(0)
         const step = steps[index]
+        // The axis may have been moved to agree with another drawing's.
+        const floor: number = option.yAxis.min ?? -Infinity
         const band = api.size([1, 0])[0]
         // Hundreds of rows leave less than a pixel to a bar, and a bar that
         // thin is not drawn at all - the totals at the ends vanish with the rest.

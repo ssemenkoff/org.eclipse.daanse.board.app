@@ -20,11 +20,12 @@ Contributors:
  * period of a timeline is a new drawing for the same chart, which ECharts
  * then moves to rather than draws afresh.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { homeOf, shapeOf, SPATIAL, type Drawing, type Look, type Problem } from './drawing'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { goingOn, homeOf, shapeOf, SPATIAL, type Drawing, type Look, type Opened, type Option, type Problem } from './drawing'
 import { createChart, type Chart } from './echarts'
 import type { CubeView } from './cube-view'
 import type { LayersView } from './layers-view'
+import { PICTURED, type Pictured } from './picture'
 
 const props = defineProps<{
   drawing: Drawing
@@ -83,6 +84,10 @@ function dropView() {
 /** The kind and the shape last drawn: a new kind or shape starts from nothing, a new value of the same moves to it. */
 let drawnKind: string | undefined
 let drawnShape: string | undefined
+let drawnHome: string | undefined
+let drawnBranched: string | undefined
+/* Of the option the chart holds, which may be older than the drawing it was last given. */
+let drawnOpened: Opened | undefined
 
 function showView(drawing: Drawing) {
   if ('cube' in drawing && view?.kind === 'cube') view.view.show(drawing.cube)
@@ -105,9 +110,23 @@ function render() {
   // A tooltip left standing would name what the new answer has at the old place, until the mouse moves.
   chart.value.dispatchAction({ type: 'hideTip' })
   const shape = shapeOf(now.option)
-  chart.value.setOption(now.option, { notMerge: kind !== drawnKind || shape !== drawnShape || kind === 'race' })
+  /*
+   * A branch opened in one of these is closed by any new option, even the
+   * same one again - which is what a source asked every few seconds gives.
+   */
+  // The language is not in the option - its numbers are written by functions, which no text of it holds.
+  const branched = kind === 'sunburst' || kind === 'treemap' ? props.look.locale + JSON.stringify(now.option) : undefined
+  if (branched !== undefined && kind === drawnKind && branched === drawnBranched) return
+  drawnBranched = branched
+  drawnOpened = now.opened
+  const home = JSON.stringify(homeOf(props.look))
+  // Read back only where there is a place to keep: it copies all the chart holds.
+  const placed = kind === drawnKind && (kind === 'race' || SPATIAL.has(kind))
+  const option = placed ? goingOn(now.option, chart.value.getOption() as Option, home === drawnHome) : now.option
+  chart.value.setOption(option, { notMerge: kind !== drawnKind || shape !== drawnShape || kind === 'race' })
   drawnKind = kind
   drawnShape = shape
+  drawnHome = home
 }
 
 watch(() => props.drawing, () => nextTick(render))
@@ -119,10 +138,25 @@ function home() {
   }
 }
 
+/* For a picture of the widget: this chart as it stands. */
+const pictures = inject(PICTURED, undefined)
+let pictured: Pictured | undefined
+function canvasOf(scale: number): HTMLCanvasElement | undefined {
+  if (problem.value) return undefined
+  if (!isCube.value && !isLayers.value) {
+    // A WebGL layer is copied as it is on screen; asked for finer than that, ECharts leaves it out.
+    const ratio = SPATIAL.has(props.look.kind) ? Math.min(scale, window.devicePixelRatio || 1) : scale
+    return chart.value?.renderToCanvas({ pixelRatio: ratio })
+  }
+  view?.view.paint()
+  return viewHost.value?.querySelector('canvas') ?? undefined
+}
+
 let resizing: ResizeObserver | undefined
 let charting: ResizeObserver | undefined
 
 onMounted(() => {
+  if (canvas.value) pictures?.add((pictured = { element: canvas.value, canvas: canvasOf }))
   if (viewHost.value) {
     resizing = new ResizeObserver(() => view?.view.resize())
     resizing.observe(viewHost.value)
@@ -132,6 +166,15 @@ onMounted(() => {
       chart.value = createChart(canvas.value)
       chart.value.on('click', (params) => emit('click', params))
       chart.value.on('contextmenu', (params) => emit('rightClick', params))
+      // A branch opened has other rings than the whole: told of them, the drawing cuts its labels to fit, and is written anew.
+      chart.value.on('sunburstRootToNode', (params) => {
+        const node = (params as { targetNode?: { depth: number; height: number; getValue(): number } }).targetNode
+        if (!node || !drawnOpened) return
+        drawnOpened(node.depth > 0 ? node.height + 1 : node.height - 1, Number(node.getValue()))
+        // The piece clicked is lit and all others dimmed; written anew like that, they stayed so with the mouse long gone.
+        chart.value?.dispatchAction({ type: 'downplay' })
+        chart.value?.resize({ animation: { duration: 750 } })
+      })
       charting = new ResizeObserver(() => chart.value?.resize())
       charting.observe(canvas.value)
     } catch (error) {
@@ -144,6 +187,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   unmounted = true
+  if (pictured) pictures?.delete(pictured)
   resizing?.disconnect()
   charting?.disconnect()
   dropView()
